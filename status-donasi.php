@@ -1,8 +1,12 @@
 <?php
 session_start();
-require_once __DIR__ . '/config/pdo.php';
+ini_set('display_errors', 1);
+ini_set('display_startup_errors', 1);
+error_reporting(E_ALL);
+require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/includes/helpers.php';
 require_once __DIR__ . '/includes/auth.php';
+include __DIR__ . '/includes/switch_peran.php';
 
 $userId     = $_SESSION['user_id'] ?? null;
 $donasi     = [];

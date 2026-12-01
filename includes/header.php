@@ -21,11 +21,13 @@ if (($wajibLogin ?? true) && !$userId) {
 }
 
 /* Menu navigasi: sesuaikan alamat file dengan punya kelompok */
-$menu = [
-    'jelajahi'  => ['Jelajahi',  'compass',     'dashboard.php'],
-    'bagikan'   => ['Bagikan',   'plus-circle', 'tambah-donasi.php'],
-    'aktivitas' => ['Aktivitas', 'inbox',       'status-donasi.php'],
-    'profil'    => ['Profil',    'user',        'profil.php'],
+/* Menu sidebar: disamakan dengan sidebar Jelajahi (ikon + urutan) */
+$menuSidebar = [
+    'beranda'   => ['Beranda',   'beranda.php',      '<path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>'],
+    'jelajahi'  => ['Jelajahi',  'jelajahi.php',     '<circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="M14.5 9.5l-2 5-5 2 2-5 5-2z"/>'],
+    'bagikan'   => ['Bagikan',   'tambah-donasi.php','<circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v8m-4-4h8"/>'],
+    'aktivitas' => ['Aktivitas', 'status-donasi.php','<path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>'],
+    'profil'    => ['Profil',    'profil.php',       '<path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>'],
 ];
 
 $namaUser = 'Kamu'; $fotoUser = null; $notifList = []; $notifBelum = 0;
@@ -67,34 +69,43 @@ if (!empty($pdo) && $userId) {
 </head>
 <body class="bg-slate-50 text-slate-900">
 
-<!-- ===== Sidebar (desktop) ===== -->
-<aside class="hidden lg:flex fixed inset-y-0 left-0 w-[248px] flex-col bg-white border-r border-slate-200 z-30">
-    <div class="flex items-center gap-3 px-7 pt-7 pb-9">
-        <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 text-white flex items-center justify-center"><?= icon('heart', 'w-5 h-5') ?></span>
-        <span class="text-xl font-extrabold tracking-tight">ShareSpace</span>
+<!-- ===== Sidebar (desktop): disamakan dengan Jelajahi ===== -->
+<aside id="sidebar" class="hidden lg:flex lg:flex-col fixed inset-y-0 left-0 w-[267px] z-30 bg-white border-r border-slate-200/70 px-6 pt-10 pb-8">
+    <div>
+        <a href="beranda.php" class="flex items-center gap-3">
+            <div class="w-[52px] h-[52px] rounded-[14px] bg-[#2554E8] flex items-center justify-center shadow-xs shrink-0">
+                <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+                    <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" transform="translate(3.5, -1) scale(0.65)" />
+                    <path d="M2 14.5l3.5 3.5" />
+                    <path d="M4.5 17l3.5-3.5a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 0 2.8 0l3.7-3.7a1.8 1.8 0 0 1 2.5 2.5l-5.3 5.3a4 4 0 0 1-2.8 1.2H7.5" />
+                    <path d="M9.5 15.5h3" />
+                </svg>
+            </div>
+            <span class="text-[24px] font-bold text-slate-900 tracking-tight">ShareSpace</span>
+        </a>
+
+        <p class="mt-[78px] mb-2 px-2 text-sm tracking-wide text-slate-500">MENU</p>
+
+        <nav class="flex flex-col gap-0.5">
+            <?php foreach ($menuSidebar as $kunciMenu => [$labelMenu, $hrefMenu, $ikonMenu]): $aktifMenu = ($kunciMenu === $navAktif); ?>
+                <a href="<?= e($hrefMenu) ?>" class="flex items-center gap-3 px-2 h-11 rounded-xl text-sm font-semibold transition-colors <?= $aktifMenu ? 'text-[#2554E8]' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700' ?>">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="<?= $aktifMenu ? '2' : '1.8' ?>" viewBox="0 0 24 24"><?= $ikonMenu ?></svg>
+                    <?= e($labelMenu) ?>
+                </a>
+            <?php endforeach; ?>
+        </nav>
     </div>
-    <p class="px-8 text-[11px] font-semibold tracking-wider text-slate-400 mb-2">MENU</p>
-    <nav class="px-4 space-y-1.5">
-        <?php foreach ($menu as $key => [$label, $ikon, $href]): $aktif = ($key === $navAktif); ?>
-            <a href="<?= e($href) ?>" class="relative flex items-center gap-3 h-11 px-5 rounded-xl text-[14.5px] transition-colors <?= $aktif ? 'bg-blue-50 text-[#2563EB] font-bold' : 'text-slate-500 font-medium hover:bg-slate-50 hover:text-[#2563EB]' ?>">
-                <?php if ($aktif): ?><span class="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-full bg-[#2563EB]"></span><?php endif; ?>
-                <?= icon($ikon, 'w-5 h-5') ?><?= e($label) ?>
-            </a>
-        <?php endforeach; ?>
-    </nav>
-    <a href="profil.php" class="mt-auto m-4 flex items-center gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200 hover:border-blue-300 transition">
+
+    <a href="profil.php" class="mt-auto flex items-center gap-3 px-2">
         <?php if ($fotoUser): ?>
             <img src="<?= e($fotoUser) ?>" alt="" class="w-9 h-9 rounded-full object-cover" onerror="this.remove()">
         <?php else: ?>
-            <span class="w-9 h-9 rounded-full bg-slate-300 text-white flex items-center justify-center"><?= icon('user', 'w-4 h-4') ?></span>
+            <span class="w-9 h-9 rounded-full bg-[#EEF2FF] text-[#2554E8] text-xs font-bold flex items-center justify-center"><?= e(inisial($namaUser)) ?></span>
         <?php endif; ?>
-        <span class="min-w-0 flex-1">
-            <span class="block text-sm font-bold truncate"><?= e($namaUser) ?></span>
-            <span class="block text-xs text-slate-500">Lihat profil</span>
-        </span>
-        <?= icon('chev-r', 'w-4 h-4 text-slate-400') ?>
+        <span class="text-sm font-semibold text-slate-900 truncate"><?= e($namaUser) ?></span>
     </a>
 </aside>
+
 
 <div class="lg:pl-[248px] min-h-screen flex flex-col">
 
