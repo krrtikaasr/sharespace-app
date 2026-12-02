@@ -8,9 +8,18 @@ $kategori = [
   ['Lainnya',    '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>'],
 ];
 
+// Angka dampak diambil dari jumlah baris tabel di database.
+// Bila koneksi/tabel bermasalah, tampil 0 supaya landing page tidak error.
+require_once __DIR__ . '/config/database.php';
+function hitung_baris(PDO $db, string $tabel): int {
+  if (!in_array($tabel, ['permintaan', 'items'], true)) return 0; // nama tabel tidak boleh dari input
+  try { return (int) $db->query("SELECT COUNT(*) FROM `$tabel`")->fetchColumn(); }
+  catch (Throwable $e) { return 0; }
+}
+
 $dampak = [
-  ['angka' => '100', 'label' => 'Barang telah dibagikan kembali'],
-  ['angka' => '100', 'label' => 'Donasi dalam sehari'],
+  ['angka' => number_format(hitung_baris($db, 'permintaan'), 0, ',', '.'), 'label' => 'Barang telah dibagikan kembali'],
+  ['angka' => number_format(hitung_baris($db, 'items'),      0, ',', '.'), 'label' => 'Donasi dalam sehari'],
 ];
 
 $langkah = [
@@ -64,9 +73,8 @@ section { padding-block:64px; }
 .hero__img { width:100%; aspect-ratio:4/4.3; max-height:460px; object-fit:cover; border-radius:20px; background:var(--garis); }
 
 /* 2. BERANDA - KATEGORI */
-.kategori__grid { display:grid; grid-template-columns:repeat(4,1fr); gap:24px; }
+.kategori__grid { display:grid; grid-template-columns:repeat(3,1fr); gap:24px; }
 .kartu { display:flex; flex-direction:column; justify-content:space-between; gap:24px; min-height:148px; padding:22px; background:#fff; border:1px solid var(--garis); border-radius:16px; transition:box-shadow .2s, border-color .2s, transform .2s; }
-.kartu:hover { border-color:#bfdbfe; box-shadow:0 8px 24px rgba(37,99,235,.10); transform:translateY(-2px); }
 .kartu__ikon { width:44px; height:44px; border-radius:12px; background:var(--biru-muda); color:var(--biru); display:flex; align-items:center; justify-content:center; }
 .kartu__nama { font-size:15px; font-weight:700; color:var(--teks); }
 
@@ -85,7 +93,7 @@ section { padding-block:64px; }
 .langkah__judul { font-size:15px; font-weight:600; color:var(--teks); line-height:1.4; }
 
 /* 5. DONASI / MULAI (1 HALAMAN) */
-.cta { padding-block:88px 110px; }
+.cta { min-height:calc(100vh - 69px); display:flex; flex-direction:column; justify-content:center; padding-block:64px; } /* 69px = tinggi navbar */
 .cta .judul { max-width:680px; margin-inline:auto; }
 .cta__tombol { display:flex; flex-direction:column; gap:12px; width:min(280px,100%); margin:36px auto 0; }
 
@@ -154,12 +162,12 @@ section { padding-block:64px; }
       <h2 class="judul center"><span class="biru">Bagikan</span> dan <span class="biru">Gunakan</span> Kembali!</h2>
       <div class="kategori__grid">
         <?php foreach ($kategori as [$nama, $svg]): ?>
-          <a class="kartu" href="cari.php?kategori=<?= urlencode($nama) ?>">
+          <div class="kartu">
             <span class="kartu__ikon">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><?= $svg ?></svg>
             </span>
             <span class="kartu__nama"><?= htmlspecialchars($nama) ?></span>
-          </a>
+          </div>
         <?php endforeach; ?>
       </div>
     </section>

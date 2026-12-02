@@ -1,613 +1,347 @@
 <?php
-// Data Barang dengan path ../assets/ sesuai struktur folder sharespace-app
-$items = [
-    [
-        'id' => 1,
-        'title' => 'Meja Belajar',
-        'category' => 'Furnitur',
-        'location' => 'Badung',
-        'distance' => 3.3,
-        'condition' => 'Baik',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/meja-belajar.png'
-    ],
-    [
-        'id' => 2,
-        'title' => 'Tas Sekolah',
-        'category' => 'Pakaian',
-        'location' => 'Denpasar',
-        'distance' => 5.8,
-        'condition' => 'Seperti Baru',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/tas-sekolah.png'
-    ],
-    [
-        'id' => 3,
-        'title' => 'Buku',
-        'category' => 'Alat Tulis',
-        'location' => 'Tabanan',
-        'distance' => 6.5,
-        'condition' => 'Baik',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/buku.png'
-    ],
-    [
-        'id' => 4,
-        'title' => 'Boneka',
-        'category' => 'Lainnya',
-        'location' => 'Munggu',
-        'distance' => 4.3,
-        'condition' => 'Baik',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/boneka.png'
-    ],
-    [
-        'id' => 5,
-        'title' => 'Aksesori Elektronik',
-        'category' => 'Elektronik',
-        'location' => 'Tabanan',
-        'distance' => 4.2,
-        'condition' => 'Seperti Baru',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/aksesoris-elektronik.png'
-    ],
-    [
-        'id' => 6,
-        'title' => 'Makanan Kemasan',
-        'category' => 'Makanan',
-        'location' => 'Kuta',
-        'distance' => 2.4,
-        'condition' => 'Baru - Tersegel',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/makanan-kemasan.png'
-    ],
-    [
-        'id' => 7,
-        'title' => 'Roti Gandum',
-        'category' => 'Makanan',
-        'location' => 'Jimbaran',
-        'distance' => 6.0,
-        'condition' => 'Baru - Layak Konsumsi',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/roti-gandum.png'
-    ],
-    [
-        'id' => 8,
-        'title' => 'Peralatan Olahraga',
-        'category' => 'Lainnya',
-        'location' => 'Denpasar',
-        'distance' => 7.6,
-        'condition' => 'Seperti Baru',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/peralatan-olahraga.png'
-    ],
-    [
-        'id' => 9,
-        'title' => 'Cardigan',
-        'category' => 'Pakaian',
-        'location' => 'Denpasar',
-        'distance' => 7.0,
-        'condition' => 'Baru - Belum Dipakai',
-        'status' => 'Tersedia',
-        'liked' => true,
-        'image' => '../assets/cardigan.png'
-    ],
-    [
-        'id' => 10,
-        'title' => 'Gitar',
-        'category' => 'Lainnya',
-        'location' => 'Denpasar',
-        'distance' => 10.0,
-        'condition' => 'Baru - Belum Dipakai',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/gitar.png'
-    ],
-    [
-        'id' => 11,
-        'title' => 'Beras Putih 1 kg',
-        'category' => 'Makanan',
-        'location' => 'Denpasar',
-        'distance' => 8.5,
-        'condition' => 'Baru - Tersegel',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/beras-putih.png'
-    ],
-    [
-        'id' => 12,
-        'title' => 'Mi Instan',
-        'category' => 'Makanan',
-        'location' => 'Karangasem',
-        'distance' => 12.0,
-        'condition' => 'Baru - Tersegel',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/mi-instan.png'
-    ],
-    [
-        'id' => 13,
-        'title' => 'Pensil Warna',
-        'category' => 'Alat Tulis',
-        'location' => 'Denpasar',
-        'distance' => 7.2,
-        'condition' => 'Seperti Baru',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/pensil-warna.png'
-    ],
-    [
-        'id' => 14,
-        'title' => 'Penggaris',
-        'category' => 'Alat Tulis',
-        'location' => 'Denpasar',
-        'distance' => 6.8,
-        'condition' => 'Seperti Baru',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/penggaris.png'
-    ],
-    [
-        'id' => 15,
-        'title' => 'Earphone Bluetooth',
-        'category' => 'Elektronik',
-        'location' => 'Denpasar',
-        'distance' => 10.0,
-        'condition' => 'Baru - Belum Dipakai',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/tws.png'
-    ],
-    [
-        'id' => 16,
-        'title' => 'Pulpen',
-        'category' => 'Alat Tulis',
-        'location' => 'Denpasar',
-        'distance' => 10.0,
-        'condition' => 'Baru - Belum Dipakai',
-        'status' => 'Tersedia',
-        'liked' => false,
-        'image' => '../assets/image 5.png'
-    ],
-];
+require_once __DIR__ . '/includes/auth.php';
+wajib_login();
+
+if (!function_exists('e')) {
+    function e($teks) {
+        return htmlspecialchars((string) $teks, ENT_QUOTES, 'UTF-8');
+    }
+}
+
+if (!function_exists('current_user_id')) {
+    function current_user_id() {
+        return (int) ($_SESSION['user']['id'] ?? $_SESSION['user_id'] ?? 0);
+    }
+}
+
+$userId   = current_user_id();
+$username = $_SESSION['user']['nama'] ?? $_SESSION['nama'] ?? 'Pengguna';
+
+$kata     = preg_split('/\s+/', trim($username));
+$initials = count($kata) > 1
+    ? strtoupper(substr($kata[0], 0, 1) . substr(end($kata), 0, 1))
+    : strtoupper(substr($kata[0] ?? 'U', 0, 2));
 
 $categories = ['Semua', 'Makanan', 'Pakaian', 'Elektronik', 'Alat Tulis', 'Furnitur', 'Lainnya'];
-$locationOptions = [
-    'Jimbaran, Bali · radius 3 km',
-    'Jimbaran, Bali · radius 5 km',
-    'Jimbaran, Bali · radius 10 km',
-    'Semua wilayah Bali'
-];
-$conditionOptions = ['Baru', 'Seperti Baru', 'Baik', 'Cukup'];
 
-$selectedCategory = $_GET['category'] ?? 'Semua';
-$searchQuery      = trim($_GET['q'] ?? '');
-$selectedLocation = $_GET['lokasi'] ?? 'Jimbaran, Bali · radius 3 km';
-$selectedKondisi  = $_GET['kondisi'] ?? '';
-$selectedStatus   = $_GET['ketersediaan'] ?? 'Hanya tersedia';
-$selectedSort     = $_GET['urutkan'] ?? 'Terbaru';
+$selectedCategory = trim((string) ($_GET['category'] ?? 'Semua'));
+if (!in_array($selectedCategory, $categories, true)) {
+    $selectedCategory = 'Semua';
+}
 
-$filteredItems = array_filter($items, function ($item) use ($selectedCategory, $searchQuery, $selectedKondisi, $selectedStatus) {
-    $matchCategory = ($selectedCategory === 'Semua') || (strcasecmp($item['category'], $selectedCategory) === 0);
-    $matchSearch   = ($searchQuery === '') || (stripos($item['title'], $searchQuery) !== false);
-    $matchKondisi  = ($selectedKondisi === '') || (stripos($item['condition'], $selectedKondisi) === 0);
-    $matchStatus   = ($selectedStatus === 'Semua barang') || ($item['status'] === 'Tersedia');
+$searchQuery = trim((string) ($_GET['q'] ?? ''));
 
-    return $matchCategory && $matchSearch && $matchKondisi && $matchStatus;
-});
+$items   = [];
+$dbError = null;
 
-if ($selectedSort === 'Terdekat') {
-    usort($filteredItems, function ($a, $b) {
-        return $a['distance'] <=> $b['distance'];
-    });
+try {
+    $sql = "
+        SELECT id, nama_barang, kategori, jumlah, lokasi, kondisi, foto, status, created_at
+        FROM items
+        WHERE status = 'tersedia' AND user_id != :uid
+    ";
+    $params = [':uid' => $userId];
+
+    if ($selectedCategory !== 'Semua') {
+        $sql .= " AND kategori = :category";
+        $params[':category'] = $selectedCategory;
+    }
+
+    if ($searchQuery !== '') {
+        $sql .= " AND (nama_barang LIKE :q_nama OR lokasi LIKE :q_lokasi OR kondisi LIKE :q_kondisi)";
+        $like = '%' . $searchQuery . '%';
+        $params[':q_nama']    = $like;
+        $params[':q_lokasi']  = $like;
+        $params[':q_kondisi'] = $like;
+    }
+
+    $sql .= " ORDER BY created_at DESC, id DESC";
+
+    if (isset($db) && $db instanceof PDO) {
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } elseif (isset($conn) && $conn instanceof mysqli) {
+        $mysqliSql = "
+            SELECT id, nama_barang, kategori, jumlah, lokasi, kondisi, foto, status, created_at
+            FROM items
+            WHERE status = 'tersedia' AND user_id != ?
+        ";
+        $types        = "i";
+        $mysqliParams = [$userId];
+
+        if ($selectedCategory !== 'Semua') {
+            $mysqliSql      .= " AND kategori = ?";
+            $types          .= "s";
+            $mysqliParams[]  = $selectedCategory;
+        }
+
+        if ($searchQuery !== '') {
+            $mysqliSql      .= " AND (nama_barang LIKE ? OR lokasi LIKE ? OR kondisi LIKE ?)";
+            $types          .= "sss";
+            $like            = '%' . $searchQuery . '%';
+            $mysqliParams[]  = $like;
+            $mysqliParams[]  = $like;
+            $mysqliParams[]  = $like;
+        }
+
+        $mysqliSql .= " ORDER BY created_at DESC, id DESC";
+
+        $stmt = mysqli_prepare($conn, $mysqliSql);
+        mysqli_stmt_bind_param($stmt, $types, ...$mysqliParams);
+        mysqli_stmt_execute($stmt);
+        $res  = mysqli_stmt_get_result($stmt);
+        $rows = [];
+        while ($row = mysqli_fetch_assoc($res)) {
+            $rows[] = $row;
+        }
+        mysqli_stmt_close($stmt);
+    } else {
+        $rows    = [];
+        $dbError = "Koneksi database (\$db / \$conn) tidak ditemukan di includes/auth.php.";
+    }
+
+    foreach ($rows as $r) {
+        $fotoPath = (!empty($r['foto']) && file_exists(__DIR__ . '/uploads/' . basename($r['foto'])))
+            ? 'uploads/' . basename($r['foto'])
+            : 'assets/roti-gandum.png';
+
+        $items[] = [
+            'id'        => (int) $r['id'],
+            'title'     => $r['nama_barang'],
+            'category'  => $r['kategori'] ?: 'Lainnya',
+            'qty'       => max(1, (int) ($r['jumlah'] ?? 1)),
+            'location'  => $r['lokasi'] ?: 'Jimbaran',
+            'condition' => $r['kondisi'] ?: 'Baik',
+            'status'    => ucfirst((string) ($r['status'] ?: 'Tersedia')),
+            'image'     => $fotoPath,
+        ];
+    }
+} catch (Throwable $ex) {
+    $dbError = $ex->getMessage();
 }
 ?>
-
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Jelajahi - Katalog Barang</title>
+    <title>ShareSpace - Jelajahi</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
         body {
             font-family: 'Inter', sans-serif;
-            background-color: #1f2937;
-        }
-        .no-scrollbar::-webkit-scrollbar {
-            display: none;
-        }
-        .no-scrollbar {
-            -ms-overflow-style: none;
-            scrollbar-width: none;
+            background-color: #f8fafc;
         }
     </style>
 </head>
-<body class="flex justify-center min-h-screen">
+<body class="min-h-screen text-slate-800">
 
-    <!-- Container Mobile View -->
-    <div class="w-full max-w-[430px] bg-[#F8FAFC] min-h-screen flex flex-col relative shadow-2xl overflow-x-clip">
-        
-        <!-- Header & Search Section -->
-        <header class="bg-white px-5 pt-6 pb-3 sticky top-0 z-20 border-b border-slate-100">
-            <h1 class="text-[26px] font-bold text-slate-900 tracking-tight leading-tight">Jelajahi</h1>
-            <p class="text-xs text-slate-500 mt-0.5 mb-4">Temukan barang berguna dari sesama.</p>
-
-            <!-- Search Bar -->
-            <form method="GET" action="jelajahi.php" class="relative mb-3.5">
-                <?php if ($selectedCategory !== 'Semua'): ?>
-                    <input type="hidden" name="category" value="<?= htmlspecialchars($selectedCategory) ?>">
-                <?php endif; ?>
-                <?php if ($selectedKondisi !== ''): ?>
-                    <input type="hidden" name="kondisi" value="<?= htmlspecialchars($selectedKondisi) ?>">
-                <?php endif; ?>
-                <input type="hidden" name="ketersediaan" value="<?= htmlspecialchars($selectedStatus) ?>">
-                <input type="hidden" name="urutkan" value="<?= htmlspecialchars($selectedSort) ?>">
-
-                <span class="absolute inset-y-0 left-3.5 flex items-center text-slate-400">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z" />
+    <header class="sticky top-0 z-30 bg-white border-b border-slate-200/80">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <a href="beranda.php" class="flex items-center gap-2.5 shrink-0">
+                <div class="w-9 h-9 rounded-xl bg-[#2554E8] flex items-center justify-center shadow-xs">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" transform="translate(3.5, -1) scale(0.65)" />
+                        <path d="M2 14.5l3.5 3.5" />
+                        <path d="M4.5 17l3.5-3.5a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 0 2.8 0l3.7-3.7a1.8 1.8 0 0 1 2.5 2.5l-5.3 5.3a4 4 0 0 1-2.8 1.2H7.5" />
+                        <path d="M9.5 15.5h3" />
                     </svg>
-                </span>
-                <input 
-                    type="text" 
-                    name="q" 
-                    value="<?= htmlspecialchars($searchQuery) ?>"
-                    placeholder="Cari barang yang kamu butuhkan..." 
-                    class="w-full bg-white border border-slate-200 text-slate-800 text-xs rounded-xl pl-10 pr-4 py-2.5 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 placeholder-slate-400 shadow-xs"
-                >
-            </form>
+                </div>
+                <span class="text-[19px] font-bold text-slate-900 tracking-tight">ShareSpace</span>
+            </a>
 
-            <!-- Horizontal Category Pills -->
-            <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-                <?php foreach ($categories as $cat): 
-                    $isActive = ($selectedCategory === $cat);
-                    $queryParams = array_merge($_GET, ['category' => $cat]);
-                    $url = 'jelajahi.php?' . http_build_query($queryParams);
-                ?>
-                    <a href="<?= htmlspecialchars($url) ?>" 
-                       class="px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all <?= $isActive ? 'bg-[#2554E8] text-white shadow-xs' : 'bg-slate-100/90 text-slate-600 hover:bg-slate-200/70' ?>">
-                        <?= htmlspecialchars($cat) ?>
-                    </a>
-                <?php endforeach; ?>
+            <nav class="hidden md:flex items-center gap-1" aria-label="Navigasi utama">
+                <a href="beranda.php" class="px-3.5 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors">Beranda</a>
+                <a href="jelajahi.php" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-[#EEF2FF] text-[#2554E8]">Jelajahi</a>
+                <a href="bagikan.php" class="px-3.5 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors">Bagikan</a>
+                <a href="status-donasi.php" class="px-3.5 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors">Aktivitas</a>
+                <a href="profil.php" class="px-3.5 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors">Profil</a>
+            </nav>
+
+            <div class="flex items-center gap-2.5 shrink-0">
+                <a href="status-donasi.php" class="relative w-10 h-10 rounded-full border border-slate-200 bg-white flex items-center justify-center text-slate-700 hover:bg-slate-50 transition-colors" aria-label="Notifikasi">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+                    </svg>
+                    <span class="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-[#2554E8] ring-2 ring-white"></span>
+                </a>
+
+                <a href="profil.php" class="w-10 h-10 rounded-full bg-[#EEF2FF] text-[#2554E8] text-xs font-bold flex items-center justify-center hover:bg-blue-100 transition-colors">
+                    <?= e($initials) ?>
+                </a>
+
+                <a href="logout.php" class="hidden sm:inline-flex px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors">
+                    Keluar
+                </a>
             </div>
-        </header>
+        </div>
+    </header>
 
-        <!-- Sub-header: Lokasi, Tombol Filter, Jumlah Item & Sort -->
-        <div class="px-5 pt-3 pb-2">
-            <div class="flex items-center justify-between mb-3">
-                <button type="button" onclick="openFilterModal()" class="flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-900">
-                    <svg class="w-4 h-4 text-[#2554E8]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.686-6-10a6 6 0 1112 0c0 4.314-6 10-6 10z"/>
-                        <circle cx="12" cy="11" r="2.5"/>
-                    </svg>
-                    <span>Jimbaran, Bali</span>
-                    <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
-                    </svg>
-                </button>
-
-                <button type="button" onclick="openFilterModal()" class="relative flex items-center gap-1.5 bg-white border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 shadow-2xs hover:bg-slate-50 active:scale-95 transition-transform">
-                    <svg class="w-3.5 h-3.5 text-[#2554E8]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 6h18M7 12h10M10 18h4"/>
-                    </svg>
-                    <span>Filter</span>
-                    <?php if ($selectedKondisi !== '' || $selectedSort !== 'Terbaru'): ?>
-                        <span class="w-2 h-2 rounded-full bg-[#2554E8]"></span>
-                    <?php endif; ?>
-                </button>
+    <main class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-12">
+        <?php if ($dbError !== null): ?>
+            <div class="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+                Info database: <?= e($dbError) ?>
             </div>
+        <?php endif; ?>
 
-            <div class="flex items-center justify-between text-xs">
-                <p class="font-semibold text-slate-800">
-                    <?= count($filteredItems) ?> <?= $selectedCategory === 'Semua' ? 'barang' : strtolower(htmlspecialchars($selectedCategory)) ?> di sekitar
+        <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 mb-6">
+            <div>
+                <h1 class="text-[28px] lg:text-[32px] font-bold text-slate-900 tracking-tight leading-tight">
+                    Jelajahi Barang
+                </h1>
+                <p class="text-[13px] lg:text-sm text-slate-500 mt-1">
+                    Temukan barang layak pakai yang dibagikan di sekitarmu.
                 </p>
-                <button type="button" onclick="openFilterModal()" class="flex items-center gap-1 text-slate-500 hover:text-slate-800">
-                    <span><?= htmlspecialchars($selectedSort) ?></span>
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
-                    </svg>
+            </div>
+
+            <form action="jelajahi.php" method="get" class="w-full lg:w-[420px] flex items-center gap-2 bg-white border border-slate-200 rounded-2xl px-4 py-2 shadow-2xs focus-within:border-[#2554E8]">
+                <?php if ($selectedCategory !== 'Semua'): ?>
+                    <input type="hidden" name="category" value="<?= e($selectedCategory) ?>">
+                <?php endif; ?>
+                <svg class="w-5 h-5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z" />
+                </svg>
+                <input
+                    type="text"
+                    name="q"
+                    value="<?= e($searchQuery) ?>"
+                    placeholder="Cari nama barang, lokasi, atau kondisi..."
+                    class="w-full text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none"
+                >
+                <?php if ($searchQuery !== '' || $selectedCategory !== 'Semua'): ?>
+                    <a href="jelajahi.php" class="text-xs font-medium text-slate-500 hover:text-slate-800 px-1.5">
+                        Reset
+                    </a>
+                <?php endif; ?>
+                <button type="submit" class="px-3 py-1.5 rounded-xl bg-[#2554E8] text-white text-xs font-semibold hover:bg-blue-700 transition-colors shrink-0">
+                    Cari
                 </button>
-            </div>
+            </form>
         </div>
 
-        <!-- Product Grid -->
-        <main class="px-5 pt-2 pb-24 flex-1">
-            <?php if (empty($filteredItems)): ?>
-                <div class="text-center py-12 bg-white rounded-2xl border border-slate-100 mt-2">
-                    <p class="text-sm font-medium text-slate-600">Barang tidak ditemukan.</p>
-                    <p class="text-xs text-slate-400 mt-1">Coba ubah kata kunci atau reset filter kamu.</p>
-                    <a href="jelajahi.php" class="inline-block mt-3 px-4 py-1.5 bg-blue-50 text-[#2554E8] rounded-full text-xs font-medium hover:bg-blue-100">Reset semua filter</a>
-                </div>
-            <?php else: ?>
-                <div class="grid grid-cols-2 gap-3.5">
-                    <?php foreach ($filteredItems as $item): ?>
-                        <article class="bg-white rounded-2xl border border-slate-100 shadow-2xs overflow-hidden flex flex-col hover:shadow-md transition-shadow">
-                            <div class="relative aspect-[4/3] bg-slate-100 overflow-hidden">
+        <section class="flex items-center gap-2 overflow-x-auto pb-2 mb-6" aria-label="Filter kategori">
+            <?php foreach ($categories as $cat):
+                $isActive = ($cat === $selectedCategory);
+                $url = 'jelajahi.php?category=' . urlencode($cat);
+                if ($searchQuery !== '') {
+                    $url .= '&q=' . urlencode($searchQuery);
+                }
+            ?>
+                <a href="<?= e($url) ?>"
+                   class="px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-colors <?= $isActive ? 'bg-[#2554E8] text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'; ?>">
+                    <?= e($cat) ?>
+                </a>
+            <?php endforeach; ?>
+        </section>
+
+        <div class="flex items-center justify-between mb-4">
+            <p class="text-xs font-medium text-slate-500">
+                Menampilkan <span class="font-semibold text-slate-800"><?= count($items) ?></span> barang tersedia
+                <?php if ($selectedCategory !== 'Semua'): ?>
+                    pada kategori <span class="font-semibold text-slate-800"><?= e($selectedCategory) ?></span>
+                <?php endif; ?>
+                <?php if ($searchQuery !== ''): ?>
+                    untuk <span class="font-semibold text-slate-800">"<?= e($searchQuery) ?>"</span>
+                <?php endif; ?>
+            </p>
+        </div>
+
+        <?php if (empty($items)): ?>
+            <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center">
+                <p class="text-sm font-semibold text-slate-800">Barang tidak ditemukan.</p>
+                <p class="text-xs text-slate-500 mt-1">Coba ganti kata kunci pencarian atau pilih kategori lain.</p>
+                <a href="jelajahi.php" class="inline-block mt-4 px-4 py-2 rounded-xl bg-[#EEF2FF] text-[#2554E8] text-xs font-semibold hover:bg-blue-100 transition-colors">
+                    Tampilkan Semua Barang
+                </a>
+            </div>
+        <?php else: ?>
+            <section class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                <?php foreach ($items as $item): ?>
+                    <article class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden flex flex-col hover:shadow-md transition-shadow">
+                        <div class="relative aspect-[4/3] bg-slate-100 overflow-hidden">
+                            <a href="ajukan-permintaan.php?id=<?= (int) $item['id'] ?>">
                                 <img 
-                                    src="<?= htmlspecialchars($item['image']) ?>" 
-                                    alt="<?= htmlspecialchars($item['title']) ?>" 
+                                    src="<?= e($item['image']) ?>" 
+                                    alt="<?= e($item['title']) ?>" 
                                     class="w-full h-full object-cover"
-                                    loading="lazy"
                                 >
-                                <button 
-                                    type="button"
-                                    onclick="toggleLike(this)"
-                                    class="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-white/95 backdrop-blur-xs flex items-center justify-center shadow-xs transition-transform active:scale-90"
-                                    aria-label="Sukai barang"
-                                >
-                                    <?php if ($item['liked']): ?>
-                                        <svg class="w-4 h-4 text-rose-500 fill-rose-500" viewBox="0 0 24 24">
-                                            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
-                                        </svg>
-                                    <?php else: ?>
-                                        <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
-                                        </svg>
-                                    <?php endif; ?>
-                                </button>
-                            </div>
+                            </a>
+                        </div>
 
-                            <div class="p-3 flex-1 flex flex-col justify-between">
-                                <div>
-                                    <h2 class="text-[13px] font-semibold text-slate-900 line-clamp-1">
-                                        <?= htmlspecialchars($item['title']) ?>
-                                    </h2>
-                                    <p class="text-[11px] text-slate-400 mt-0.5">
-                                        <?= htmlspecialchars($item['category']) ?>
-                                    </p>
+                        <a href="ajukan-permintaan.php?id=<?= (int) $item['id'] ?>" class="p-3.5 flex-1 flex flex-col justify-between">
+                            <div>
+                                <h2 class="text-[14px] font-bold text-slate-900 line-clamp-1">
+                                    <?= e($item['title']) ?>
+                                </h2>
+                                <p class="text-[11px] text-slate-500 mt-0.5">
+                                    <?= e($item['category']) ?> · <?= (int) $item['qty'] ?> unit
+                                </p>
 
-                                    <div class="flex items-center gap-1 text-[10px] text-slate-500 mt-2">
-                                        <svg class="w-3 h-3 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.686-6-10a6 6 0 1112 0c0 4.314-6 10-6 10z"/>
-                                            <circle cx="12" cy="11" r="2"/>
-                                        </svg>
-                                        <span class="truncate"><?= htmlspecialchars($item['location']) ?> • <?= number_format($item['distance'], $item['distance'] == floor($item['distance']) ? 0 : 1) ?> km</span>
-                                    </div>
-
-                                    <p class="text-[10px] text-slate-500 mt-0.5 truncate">
-                                        <?= htmlspecialchars($item['condition']) ?>
-                                    </p>
+                                <div class="flex items-center gap-1 text-[11px] text-slate-500 mt-2">
+                                    <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.686-6-10a6 6 0 1112 0c0 4.314-6 10-6 10z"/>
+                                        <circle cx="12" cy="11" r="2"/>
+                                    </svg>
+                                    <span class="truncate"><?= e($item['location']) ?></span>
                                 </div>
 
-                                <div class="mt-2.5">
-                                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-medium bg-emerald-50 text-emerald-600">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                        <?= htmlspecialchars($item['status']) ?>
-                                    </span>
-                                </div>
+                                <p class="text-[11px] text-slate-500 mt-0.5 truncate">
+                                    <?= e($item['condition']) ?>
+                                </p>
                             </div>
-                        </article>
-                    <?php endforeach; ?>
-                </div>
-            <?php endif; ?>
-        </main>
 
-        <!-- Bottom Navigation Bar -->
-        <nav class="fixed bottom-0 w-full max-w-[430px] bg-white border-t border-slate-100 px-3 py-2 flex items-center justify-around z-30">
-            <!-- Tab: Beranda -> Mengarah ke ../beranda/beranda.php -->
-            <a href="./beranda.php" class="flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600 py-1 px-2">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
-                </svg>
-                <span class="text-[10px] font-medium">Beranda</span>
-            </a>
-
-            <!-- Active Tab: Jelajahi -->
-            <a href="jelajahi.php" class="flex flex-col items-center gap-1 text-[#2554E8] py-1 px-2">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <circle cx="12" cy="12" r="9"/>
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M14.5 9.5l-2 5-5 2 2-5 5-2z"/>
-                </svg>
-                <span class="text-[10px] font-semibold">Jelajahi</span>
-            </a>
-
-            <a href="#" class="flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600 py-1 px-2">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                    <circle cx="12" cy="12" r="9"/>
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v8m-4-4h8"/>
-                </svg>
-                <span class="text-[10px] font-medium">Bagikan</span>
-            </a>
-
-            <a href="#" class="flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600 py-1 px-2">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
-                </svg>
-                <span class="text-[10px] font-medium">Aktivitas</span>
-            </a>
-
-            <a href="#" class="flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600 py-1 px-2">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
-                </svg>
-                <span class="text-[10px] font-medium">Profil</span>
-            </a>
-        </nav>
-
-        <!-- POP-UP BOTTOM SHEET FILTER BARANG -->
-        <div id="filterModal" class="fixed inset-0 z-50 hidden flex justify-center items-end">
-            <div 
-                id="filterBackdrop" 
-                onclick="closeFilterModal()" 
-                class="fixed inset-0 bg-black/60 backdrop-blur-[1px] opacity-0 transition-opacity duration-300"
-            ></div>
-
-            <div 
-                id="filterSheet" 
-                class="relative w-full max-w-[430px] bg-white rounded-t-[28px] px-6 pt-3 pb-7 z-10 shadow-2xl transform translate-y-full transition-transform duration-300 ease-out"
-            >
-                <div class="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-4"></div>
-
-                <div class="flex items-center justify-between mb-5">
-                    <h2 class="text-[20px] font-bold text-slate-900 tracking-tight">Filter barang</h2>
-                    <button type="button" onclick="closeFilterModal()" class="p-1.5 text-slate-500 hover:text-slate-800 rounded-full hover:bg-slate-100 transition-colors">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
-                        </svg>
-                    </button>
-                </div>
-
-                <form method="GET" action="jelajahi.php" class="space-y-5">
-                    <?php if ($selectedCategory !== 'Semua'): ?>
-                        <input type="hidden" name="category" value="<?= htmlspecialchars($selectedCategory) ?>">
-                    <?php endif; ?>
-                    <?php if ($searchQuery !== ''): ?>
-                        <input type="hidden" name="q" value="<?= htmlspecialchars($searchQuery) ?>">
-                    <?php endif; ?>
-
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-800 mb-2">Lokasi</label>
-                        <div class="relative">
-                            <select name="lokasi" class="w-full appearance-none bg-white border border-slate-200 rounded-xl px-4 py-3 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#2554E8]">
-                                <?php foreach ($locationOptions as $loc): ?>
-                                    <option value="<?= htmlspecialchars($loc) ?>" <?= $selectedLocation === $loc ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($loc) ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                            <span class="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-slate-400">
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
-                                </svg>
-                            </span>
-                        </div>
-                    </div>
-
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-800 mb-2">Kondisi</label>
-                        <div class="flex flex-wrap gap-2">
-                            <?php foreach ($conditionOptions as $cond): ?>
-                                <label class="cursor-pointer">
-                                    <input 
-                                        type="radio" 
-                                        name="kondisi" 
-                                        value="<?= htmlspecialchars($cond) ?>" 
-                                        class="peer sr-only"
-                                        <?= $selectedKondisi === $cond ? 'checked' : '' ?>
-                                        onclick="toggleRadio(this)"
-                                    >
-                                    <span class="inline-block px-4 py-2 rounded-full text-xs font-medium border border-slate-200 bg-white text-slate-600 peer-checked:bg-[#2554E8] peer-checked:text-white peer-checked:border-[#2554E8] transition-all">
-                                        <?= htmlspecialchars($cond) ?>
-                                    </span>
-                                </label>
-                            <?php endforeach; ?>
-                        </div>
-                    </div>
-
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-800 mb-2">Ketersediaan</label>
-                        <div class="flex flex-wrap gap-2">
-                            <?php foreach (['Semua barang', 'Hanya tersedia'] as $statusOpt): ?>
-                                <label class="cursor-pointer">
-                                    <input 
-                                        type="radio" 
-                                        name="ketersediaan" 
-                                        value="<?= htmlspecialchars($statusOpt) ?>" 
-                                        class="peer sr-only"
-                                        <?= $selectedStatus === $statusOpt ? 'checked' : '' ?>
-                                    >
-                                    <span class="inline-block px-4 py-2 rounded-full text-xs font-medium border border-slate-200 bg-white text-slate-600 peer-checked:bg-[#2554E8] peer-checked:text-white peer-checked:border-[#2554E8] transition-all">
-                                        <?= htmlspecialchars($statusOpt) ?>
-                                    </span>
-                                </label>
-                            <?php endforeach; ?>
-                        </div>
-                    </div>
-
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-800 mb-2">Urutkan</label>
-                        <div class="flex flex-wrap gap-2">
-                            <?php foreach (['Terbaru', 'Terdekat'] as $sortOpt): ?>
-                                <label class="cursor-pointer">
-                                    <input 
-                                        type="radio" 
-                                        name="urutkan" 
-                                        value="<?= htmlspecialchars($sortOpt) ?>" 
-                                        class="peer sr-only"
-                                        <?= $selectedSort === $sortOpt ? 'checked' : '' ?>
-                                    >
-                                    <span class="inline-block px-4 py-2 rounded-full text-xs font-medium border border-slate-200 bg-white text-slate-600 peer-checked:bg-[#2554E8] peer-checked:text-white peer-checked:border-[#2554E8] transition-all">
-                                        <?= htmlspecialchars($sortOpt) ?>
-                                    </span>
-                                </label>
-                            <?php endforeach; ?>
-                        </div>
-                    </div>
-
-                    <div class="pt-3 space-y-2.5">
-                        <button type="submit" class="w-full py-3.5 rounded-2xl bg-[#2554E8] hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-colors">
-                            Terapkan filter
-                        </button>
-                        <a href="jelajahi.php<?= $selectedCategory !== 'Semua' ? '?category=' . urlencode($selectedCategory) : '' ?>" class="block w-full py-3.5 rounded-2xl bg-white border border-slate-200 hover:bg-slate-50 text-[#2554E8] text-xs font-semibold text-center transition-colors">
-                            Hapus filter
+                            <div class="mt-3">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-600">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                    <?= e($item['status']) ?>
+                                </span>
+                            </div>
                         </a>
-                    </div>
-                </form>
+                    </article>
+                <?php endforeach; ?>
+            </section>
+        <?php endif; ?>
+    </main>
 
-                <div class="w-32 h-1 bg-slate-900 rounded-full mx-auto mt-6"></div>
-            </div>
-        </div>
+    <nav class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-100 px-3 py-2 flex items-center justify-around z-30">
+        <a href="beranda.php" class="flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600 py-1 px-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+            </svg>
+            <span class="text-[10px] font-medium">Beranda</span>
+        </a>
 
-    </div>
+        <a href="jelajahi.php" class="flex flex-col items-center gap-1 text-[#2554E8] py-1 px-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9"/>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M14.5 9.5l-2 5-5 2 2-5 5-2z"/>
+            </svg>
+            <span class="text-[10px] font-semibold">Jelajahi</span>
+        </a>
 
-    <script>
-        const filterModal = document.getElementById('filterModal');
-        const filterBackdrop = document.getElementById('filterBackdrop');
-        const filterSheet = document.getElementById('filterSheet');
+        <a href="bagikan.php" class="flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600 py-1 px-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9"/>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v8m-4-4h8"/>
+            </svg>
+            <span class="text-[10px] font-medium">Bagikan</span>
+        </a>
 
-        function openFilterModal() {
-            filterModal.classList.remove('hidden');
-            requestAnimationFrame(() => {
-                filterBackdrop.classList.remove('opacity-0');
-                filterBackdrop.classList.add('opacity-100');
-                filterSheet.classList.remove('translate-y-full');
-                filterSheet.classList.add('translate-y-0');
-            });
-            document.body.style.overflow = 'hidden';
-        }
+        <a href="status-donasi.php" class="flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600 py-1 px-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
+            </svg>
+            <span class="text-[10px] font-medium">Aktivitas</span>
+        </a>
 
-        function closeFilterModal() {
-            filterBackdrop.classList.remove('opacity-100');
-            filterBackdrop.classList.add('opacity-0');
-            filterSheet.classList.remove('translate-y-0');
-            filterSheet.classList.add('translate-y-full');
-            
-            setTimeout(() => {
-                filterModal.classList.add('hidden');
-                document.body.style.overflow = '';
-            }, 300);
-        }
-
-        let lastCheckedRadio = document.querySelector('input[name="kondisi"]:checked');
-        function toggleRadio(radio) {
-            if (lastCheckedRadio === radio) {
-                radio.checked = false;
-                lastCheckedRadio = null;
-            } else {
-                lastCheckedRadio = radio;
-            }
-        }
-
-        function toggleLike(btn) {
-            const svg = btn.querySelector('svg');
-            const isLiked = svg.classList.contains('text-rose-500');
-            if (isLiked) {
-                btn.innerHTML = `<svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>`;
-            } else {
-                btn.innerHTML = `<svg class="w-4 h-4 text-rose-500 fill-rose-500" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`;
-            }
-        }
-    </script>
+        <a href="profil.php" class="flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600 py-1 px-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+            </svg>
+            <span class="text-[10px] font-medium">Profil</span>
+        </a>
+    </nav>
 </body>
 </html>

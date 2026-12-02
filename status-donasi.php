@@ -1,275 +1,322 @@
 <?php
-session_start();
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
-require_once __DIR__ . '/config/database.php';
-require_once __DIR__ . '/includes/helpers.php';
 require_once __DIR__ . '/includes/auth.php';
-include __DIR__ . '/includes/switch_peran.php';
+wajib_login();
 
-$userId     = $_SESSION['user_id'] ?? null;
-$donasi     = [];
-$permintaan = [];
-$dbError    = null;
-
-if ($pdo && $userId) {
-    try {
-        // Tab "Donasi Saya"
-        $donasi = ambil_donasi_user($pdo, $userId);
-
-        // Tab "Permintaan Saya": permintaan dari pengguna lain terhadap donasi milikku
-        $stmt = $pdo->prepare(
-            "SELECT r.id, r.donation_id, r.status AS status_req, r.created_at,
-                    d.nama_barang, d.foto, u.id AS id_peminta, u.nama AS nama_peminta
-               FROM requests r
-               JOIN donations d ON d.id = r.donation_id
-               JOIN users u     ON u.id = r.requester_id
-              WHERE d.user_id = ? ORDER BY r.created_at DESC"
-        );
-        $stmt->execute([$userId]);
-        $permintaan = $stmt->fetchAll();
-    } catch (Throwable $ex) {
-        $dbError = $ex->getMessage();
+if (!function_exists('e')) {
+    function e($teks) {
+        return htmlspecialchars((string) $teks, ENT_QUOTES, 'UTF-8');
     }
-} elseif (!$pdo) {
-    $dbError = 'Database belum terhubung. Cek config/database.php.';
 }
 
-$nDon         = count($donasi);
-$nDonPending  = count(array_filter($donasi, fn($d) => $d['status'] === 'pending'));
-$nDonVerified = $nDon - $nDonPending;
-$nReq         = count($permintaan);
-$nReqPending  = count(array_filter($permintaan, fn($r) => $r['status_req'] === 'menunggu'));
-$nReqVerified = count(array_filter($permintaan, fn($r) => $r['status_req'] === 'diterima'));
+if (!function_exists('current_user_id')) {
+    function current_user_id() {
+        return (int) ($_SESSION['user']['id'] ?? $_SESSION['user_id'] ?? 0);
+    }
+}
 
-$tabAwal = (($_GET['tab'] ?? '') === 'permintaan') ? 'permintaan' : 'donasi';
-$aktifDon = ($tabAwal === 'donasi');
+$userId   = current_user_id();
+$username = $_SESSION['user']['nama'] ?? $_SESSION['nama'] ?? 'Pengguna';
 
-$judulHalaman = 'Status & Riwayat';
-$navAktif     = 'aktivitas';
-include __DIR__ . '/includes/header.php';
+$kata     = preg_split('/\s+/', trim($username));
+$initials = count($kata) > 1
+    ? strtoupper(substr($kata[0], 0, 1) . substr(end($kata), 0, 1))
+    : strtoupper(substr($kata[0] ?? 'U', 0, 2));
 
-$chipAktif = 'bg-[#2563EB] text-white border-[#2563EB]';
-$chipNon   = 'bg-white text-slate-600 border-slate-200';
+$tab = trim((string) ($_GET['tab'] ?? 'donasi'));
+if (!in_array($tab, ['donasi', 'permintaan'], true)) {
+    $tab = 'donasi';
+}
+
+$myDonations = [];
+$myRequests  = [];
+$dbError     = null;
+
+try {
+    if (isset($db) && $db instanceof PDO) {
+        $stmtDonasi = $db->prepare("
+            SELECT id, nama_barang, kategori, jumlah, lokasi, kondisi, foto, status, created_at
+            FROM items
+            WHERE user_id = :uid
+            ORDER BY created_at DESC, id DESC
+        ");
+        $stmtDonasi->execute([':uid' => $userId]);
+        $myDonations = $stmtDonasi->fetchAll(PDO::FETCH_ASSOC);
+
+        $stmtReq = $db->prepare("
+            SELECT p.id_permintaan, p.status_verifikasi, p.tanggal_pengajuan,
+                   i.id AS item_id, i.nama_barang, i.kategori, i.lokasi, i.foto
+            FROM permintaan p
+            JOIN items i ON p.id_barang = i.id
+            WHERE p.id_penerima = :uid
+            ORDER BY p.tanggal_pengajuan DESC, p.id_permintaan DESC
+        ");
+        $stmtReq->execute([':uid' => $userId]);
+        $myRequests = $stmtReq->fetchAll(PDO::FETCH_ASSOC);
+    } elseif (isset($conn) && $conn instanceof mysqli) {
+        $stmtDonasi = mysqli_prepare($conn, "
+            SELECT id, nama_barang, kategori, jumlah, lokasi, kondisi, foto, status, created_at
+            FROM items
+            WHERE user_id = ?
+            ORDER BY created_at DESC, id DESC
+        ");
+        mysqli_stmt_bind_param($stmtDonasi, "i", $userId);
+        mysqli_stmt_execute($stmtDonasi);
+        $resDonasi = mysqli_stmt_get_result($stmtDonasi);
+        while ($row = mysqli_fetch_assoc($resDonasi)) {
+            $myDonations[] = $row;
+        }
+        mysqli_stmt_close($stmtDonasi);
+
+        $stmtReq = mysqli_prepare($conn, "
+            SELECT p.id_permintaan, p.status_verifikasi, p.tanggal_pengajuan,
+                   i.id AS item_id, i.nama_barang, i.kategori, i.lokasi, i.foto
+            FROM permintaan p
+            JOIN items i ON p.id_barang = i.id
+            WHERE p.id_penerima = ?
+            ORDER BY p.tanggal_pengajuan DESC, p.id_permintaan DESC
+        ");
+        mysqli_stmt_bind_param($stmtReq, "i", $userId);
+        mysqli_stmt_execute($stmtReq);
+        $resReq = mysqli_stmt_get_result($stmtReq);
+        while ($row = mysqli_fetch_assoc($resReq)) {
+            $myRequests[] = $row;
+        }
+        mysqli_stmt_close($stmtReq);
+    } else {
+        $dbError = "Koneksi database (\$db / \$conn) tidak ditemukan di includes/auth.php.";
+    }
+} catch (Throwable $ex) {
+    $dbError = $ex->getMessage();
+}
+
+$statusBadge = [
+    'tersedia'  => 'bg-emerald-50 text-emerald-700',
+    'pending'   => 'bg-amber-50 text-amber-700',
+    'menunggu'  => 'bg-amber-50 text-amber-700',
+    'disetujui' => 'bg-blue-50 text-blue-700',
+    'ditolak'   => 'bg-rose-50 text-rose-700',
+];
 ?>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ShareSpace - Aktivitas</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+        }
+    </style>
+</head>
+<body class="min-h-screen text-slate-800">
 
-<?php if ($dbError): ?>
-    <div class="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">Database bermasalah: <?= e($dbError) ?></div>
-<?php endif; ?>
-
-<!-- ===== Tab: pil beranimasi (HP) ===== -->
-<div class="lg:hidden relative flex p-1 rounded-full border border-slate-400 bg-white mb-5" role="tablist">
-    <span id="pillIndikator" class="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] bg-[#2563EB] rounded-full transition-transform duration-300 ease-out"
-          style="transform: translateX(<?= $aktifDon ? '0' : '100%' ?>)"></span>
-    <button type="button" data-tab="donasi" class="tab-m relative z-10 flex-1 py-2.5 rounded-full text-xs font-medium transition-colors duration-300 <?= $aktifDon ? 'text-white' : 'text-slate-900' ?>">Donasi Saya</button>
-    <button type="button" data-tab="permintaan" class="tab-m relative z-10 flex-1 py-2.5 rounded-full text-xs font-medium transition-colors duration-300 <?= $aktifDon ? 'text-slate-900' : 'text-white' ?>">Permintaan Saya</button>
-</div>
-
-<!-- ===== Tab: garis bawah (desktop) ===== -->
-<div class="hidden lg:flex items-end gap-8 border-b border-slate-200 mb-7">
-    <?php foreach ([['donasi', 'Donasi Saya', $nDon], ['permintaan', 'Permintaan Saya', $nReq]] as [$kode, $label, $jumlah]):
-        $a = ($kode === $tabAwal); ?>
-        <button type="button" data-tab="<?= $kode ?>" class="tab-d -mb-px pb-3 flex items-center gap-2 text-[15px] border-b-[3px] transition-colors <?= $a ? 'border-[#2563EB] text-[#2563EB] font-bold' : 'border-transparent text-slate-500 font-medium hover:text-slate-800' ?>">
-            <?= e($label) ?>
-            <span class="tab-badge min-w-[22px] h-[22px] px-1.5 rounded-full text-[11.5px] font-bold flex items-center justify-center <?= $a ? 'bg-blue-100 text-[#2563EB]' : 'bg-slate-100 text-slate-500' ?>"><?= (int)$jumlah ?></span>
-        </button>
-    <?php endforeach; ?>
-</div>
-
-<!-- ===== Ringkasan (desktop) ===== -->
-<?php
-$statDon = [['Total Donasi', $nDon, 'package', 'bg-blue-100 text-[#2563EB]'], ['Menunggu Verifikasi', $nDonPending, 'clock', 'bg-[#FEF3C7] text-[#D97706]'], ['Terverifikasi', $nDonVerified, 'check', 'bg-[#D1FAE5] text-[#059669]']];
-$statReq = [['Total Permintaan', $nReq, 'package', 'bg-blue-100 text-[#2563EB]'], ['Menunggu Verifikasi', $nReqPending, 'clock', 'bg-[#FEF3C7] text-[#D97706]'], ['Terverifikasi', $nReqVerified, 'check', 'bg-[#D1FAE5] text-[#059669]']];
-foreach ([['donasi', $statDon], ['permintaan', $statReq]] as [$kode, $daftarStat]): ?>
-    <div data-panel="<?= $kode ?>" class="<?= $kode === $tabAwal ? '' : 'hidden' ?>">
-        <div class="hidden lg:grid grid-cols-3 gap-6 mb-7">
-            <?php foreach ($daftarStat as [$lbl, $num, $ikon, $warna]): ?>
-                <div class="bg-white border border-slate-200 rounded-3xl p-6 flex items-center gap-5 shadow-[0_3px_0_rgba(15,23,42,0.03)]">
-                    <span class="w-12 h-12 rounded-2xl flex items-center justify-center <?= $warna ?>"><?= icon($ikon, 'w-6 h-6') ?></span>
-                    <span>
-                        <span class="block text-3xl font-extrabold leading-none"><?= (int)$num ?></span>
-                        <span class="block text-[13px] text-slate-500 mt-2 font-medium"><?= e($lbl) ?></span>
-                    </span>
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-30 bg-white border-b border-slate-200/80">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <a href="beranda.php" class="flex items-center gap-2.5 shrink-0">
+                <div class="w-9 h-9 rounded-xl bg-[#2554E8] flex items-center justify-center shadow-xs">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" transform="translate(3.5, -1) scale(0.65)" />
+                        <path d="M2 14.5l3.5 3.5" />
+                        <path d="M4.5 17l3.5-3.5a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 0 2.8 0l3.7-3.7a1.8 1.8 0 0 1 2.5 2.5l-5.3 5.3a4 4 0 0 1-2.8 1.2H7.5" />
+                        <path d="M9.5 15.5h3" />
+                    </svg>
                 </div>
-            <?php endforeach; ?>
+                <span class="text-[19px] font-bold text-slate-900 tracking-tight">ShareSpace</span>
+            </a>
+
+            <nav class="hidden md:flex items-center gap-1" aria-label="Navigasi utama">
+                <a href="beranda.php" class="px-3.5 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors">Beranda</a>
+                <a href="jelajahi.php" class="px-3.5 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors">Jelajahi</a>
+                <a href="bagikan.php" class="px-3.5 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors">Bagikan</a>
+                <a href="status-donasi.php" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-[#EEF2FF] text-[#2554E8]">Aktivitas</a>
+                <a href="profil.php" class="px-3.5 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors">Profil</a>
+            </nav>
+
+            <div class="flex items-center gap-2.5 shrink-0">
+                <a href="status-donasi.php" class="relative w-10 h-10 rounded-full border border-slate-200 bg-white flex items-center justify-center text-slate-700 hover:bg-slate-50 transition-colors" aria-label="Notifikasi">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+                    </svg>
+                    <span class="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-[#2554E8] ring-2 ring-white"></span>
+                </a>
+
+                <a href="profil.php" class="w-10 h-10 rounded-full bg-[#EEF2FF] text-[#2554E8] text-xs font-bold flex items-center justify-center hover:bg-blue-100 transition-colors">
+                    <?= e($initials) ?>
+                </a>
+
+                <a href="keluar.php" class="hidden sm:inline-flex px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors">
+                    Keluar
+                </a>
+            </div>
         </div>
-    </div>
-<?php endforeach; ?>
+    </header>
 
-<h2 class="lg:hidden font-bold text-lg mb-3">Status Card</h2>
+    <!-- Main Content -->
+    <main class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-12">
+        <?php if ($dbError !== null): ?>
+            <div class="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+                Info database: <?= e($dbError) ?>
+            </div>
+        <?php endif; ?>
 
-<div class="lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-8 lg:items-start">
-    <div class="min-w-0">
-
-        <!-- ===== Panel: Donasi Saya ===== -->
-        <section data-panel="donasi" class="<?= $aktifDon ? '' : 'hidden' ?>">
-            <div data-chips data-aktif="semua" class="flex items-center gap-2 mb-4 lg:mb-6 overflow-x-auto">
-                <?php foreach ([['semua', 'Semua', $nDon], ['pending', 'Pending', $nDonPending], ['verified', 'Verified', $nDonVerified]] as $i => [$f, $lbl, $jml]): ?>
-                    <button type="button" data-filter="<?= $f ?>" class="chip shrink-0 px-4 h-9 lg:h-10 rounded-full border text-[13px] font-semibold transition <?= $i === 0 ? $chipAktif : $chipNon ?>"><?= e($lbl) ?> <?= (int)$jml ?></button>
-                <?php endforeach; ?>
-                <span class="ml-auto hidden lg:inline text-[13px] font-medium text-slate-500">Urutkan: Terbaru</span>
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+            <div>
+                <h1 class="text-[28px] lg:text-[32px] font-bold text-slate-900 tracking-tight">
+                    Aktivitas Saya
+                </h1>
+                <p class="text-[13px] lg:text-sm text-slate-500 mt-1">
+                    Pantau barang yang kamu bagikan dan riwayat permintaan barang.
+                </p>
             </div>
 
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-7">
-                <?php foreach ($donasi as $d): $req = (int)$d['jml_request']; ?>
-                    <a href="<?= e(link_donasi($d)) ?>" data-item data-status="<?= kelompok_donasi($d['status']) ?>" data-cari="<?= e(mb_strtolower($d['nama_barang'])) ?>"
-                       class="flex items-center gap-3.5 p-3 bg-white border border-slate-200 rounded-[20px] hover:border-blue-300 hover:shadow-sm transition lg:block lg:rounded-3xl">
-                        <div class="relative shrink-0 lg:w-full">
-                            <?= foto_atau_placeholder($d['foto'], $d['nama_barang'], 'w-[62px] h-[62px] rounded-xl lg:w-full lg:h-[270px] lg:rounded-2xl') ?>
-                            <div class="hidden lg:block absolute top-3.5 left-3.5"><?= badge_status($d['status']) ?></div>
-                        </div>
-                        <div class="min-w-0 lg:px-3 lg:pt-4 lg:pb-2">
-                            <h3 class="font-bold text-sm lg:text-[19px] truncate"><?= e($d['nama_barang']) ?></h3>
-                            <p class="text-[11px] lg:text-[13.5px] text-slate-400 lg:text-slate-500 mt-0.5 lg:mt-1">
-                                <?= (int)$d['jumlah'] ?> unit • <?= e($d['status'] === 'pending' ? waktu_dibuat($d['created_at']) : waktu_relatif($d['created_at'])) ?>
-                            </p>
-                            <div class="mt-1.5 lg:hidden"><?= badge_status($d['status']) ?></div>
-                            <div class="hidden lg:flex items-center justify-between mt-5 pt-4 border-t border-slate-100">
-                                <span class="flex items-center gap-2 text-[13px] font-medium text-slate-600">
-                                    <?= icon('msg', 'w-[18px] h-[18px] text-slate-400') ?>
-                                    <?= $req > 0 ? $req . ' permintaan masuk' : 'Belum ada permintaan' ?>
-                                </span>
-                                <span class="inline-flex items-center gap-1 pl-4 pr-3 py-2 rounded-full bg-blue-50 text-[#2563EB] text-[13px] font-semibold">Lihat detail <?= icon('chev-r', 'w-4 h-4') ?></span>
-                            </div>
-                        </div>
+            <a href="bagikan.php" class="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-[#2554E8] text-white text-xs font-semibold hover:bg-blue-700 transition-colors shrink-0">
+                + Bagikan Barang
+            </a>
+        </div>
+
+        <!-- Tabs -->
+        <div class="flex items-center gap-2 mb-6">
+            <a href="status-donasi.php?tab=donasi"
+               class="px-4 py-2.5 rounded-xl text-xs font-semibold transition-colors <?= $tab === 'donasi' ? 'bg-[#2554E8] text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'; ?>">
+                Donasi Saya (<?= count($myDonations) ?>)
+            </a>
+            <a href="status-donasi.php?tab=permintaan"
+               class="px-4 py-2.5 rounded-xl text-xs font-semibold transition-colors <?= $tab === 'permintaan' ? 'bg-[#2554E8] text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'; ?>">
+                Permintaan Saya (<?= count($myRequests) ?>)
+            </a>
+        </div>
+
+        <?php if ($tab === 'donasi'): ?>
+            <?php if (empty($myDonations)): ?>
+                <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center">
+                    <p class="text-sm font-semibold text-slate-800">Kamu belum membagikan barang apa pun.</p>
+                    <p class="text-xs text-slate-500 mt-1">Mulai donasikan barang layak pakai agar bermanfaat bagi orang lain.</p>
+                    <a href="bagikan.php" class="inline-block mt-4 px-4 py-2 rounded-xl bg-[#EEF2FF] text-[#2554E8] text-xs font-semibold hover:bg-blue-100 transition-colors">
+                        Bagikan Barang Sekarang
                     </a>
-                <?php endforeach; ?>
-            </div>
-            <p data-kosong class="<?= $donasi ? 'hidden' : '' ?> text-xs text-slate-400 text-center py-10">Belum ada donasi pada filter ini.</p>
-        </section>
-
-        <!-- ===== Panel: Permintaan Saya ===== -->
-        <section data-panel="permintaan" class="<?= $aktifDon ? 'hidden' : '' ?>">
-            <div data-chips data-aktif="semua" class="flex items-center gap-2 mb-4 lg:mb-6 overflow-x-auto">
-                <?php foreach ([['semua', 'Semua', $nReq], ['pending', 'Pending', $nReqPending], ['verified', 'Verified', $nReqVerified]] as $i => [$f, $lbl, $jml]): ?>
-                    <button type="button" data-filter="<?= $f ?>" class="chip shrink-0 px-4 h-9 lg:h-10 rounded-full border text-[13px] font-semibold transition <?= $i === 0 ? $chipAktif : $chipNon ?>"><?= e($lbl) ?> <?= (int)$jml ?></button>
-                <?php endforeach; ?>
-                <span class="ml-auto hidden lg:inline text-[13px] font-medium text-slate-500">Urutkan: Terbaru</span>
-            </div>
-
-            <div class="lg:bg-white lg:border lg:border-slate-200 lg:rounded-3xl lg:overflow-hidden">
-                <div class="hidden lg:grid grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_96px_112px_24px] gap-4 px-8 py-4 text-[11.5px] font-semibold tracking-wider text-slate-400">
-                    <span>BARANG</span><span>PEMINTA</span><span>JARAK</span><span>STATUS</span><span></span>
                 </div>
-                <div class="space-y-3 lg:space-y-0">
-                    <?php foreach ($permintaan as $r): ?>
-                        <a href="status-verifikasi.php?id=<?= (int)$r['donation_id'] ?>" data-item data-status="<?= kelompok_permintaan($r['status_req']) ?>"
-                           data-cari="<?= e(mb_strtolower($r['nama_barang'] . ' ' . $r['nama_peminta'])) ?>"
-                           class="flex items-center gap-3.5 p-3 bg-white border border-slate-200 rounded-[20px] hover:border-blue-300 transition
-                                  lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_96px_112px_24px] lg:gap-4 lg:items-center lg:px-8 lg:py-3.5 lg:rounded-none lg:border-0 lg:border-t lg:border-slate-100 lg:hover:bg-slate-50">
-                            <div class="flex items-center gap-3.5 min-w-0">
-                                <?= foto_atau_placeholder($r['foto'], $r['nama_barang'], 'w-[62px] h-[62px] rounded-xl shrink-0 lg:w-12 lg:h-12') ?>
-                                <div class="min-w-0">
-                                    <h3 class="font-bold text-sm lg:text-[15px] truncate"><?= e($r['nama_barang']) ?></h3>
-                                    <p class="lg:hidden text-[11px] text-slate-400 mt-0.5 truncate"><?= e($r['nama_peminta']) ?> • <?= e(format_jarak($r['jarak_km'])) ?> dari anda</p>
-                                    <div class="lg:hidden mt-1.5"><?= badge_permintaan($r['status_req']) ?></div>
+            <?php else: ?>
+                <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <?php foreach ($myDonations as $d):
+                        $fotoPath = (!empty($d['foto']) && file_exists(__DIR__ . '/uploads/' . basename($d['foto'])))
+                            ? 'uploads/' . basename($d['foto'])
+                            : 'assets/roti-gandum.png';
+                        $stLower = strtolower((string) ($d['status'] ?? 'tersedia'));
+                        $badgeClass = $statusBadge[$stLower] ?? 'bg-slate-100 text-slate-700';
+                    ?>
+                        <article class="bg-white rounded-2xl border border-slate-200/80 p-4 flex items-center gap-4 shadow-2xs">
+                            <img src="<?= e($fotoPath) ?>" alt="<?= e($d['nama_barang']) ?>" class="w-20 h-20 rounded-xl object-cover bg-slate-100 shrink-0">
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-start justify-between gap-2">
+                                    <h2 class="text-sm font-bold text-slate-900 truncate"><?= e($d['nama_barang']) ?></h2>
+                                    <span class="px-2.5 py-1 rounded-full text-[10px] font-semibold shrink-0 <?= $badgeClass ?>">
+                                        <?= e(ucfirst((string) ($d['status'] ?: 'Tersedia'))) ?>
+                                    </span>
                                 </div>
+                                <p class="text-xs text-slate-500 mt-0.5">
+                                    <?= e($d['kategori'] ?: 'Lainnya') ?> · <?= max(1, (int) ($d['jumlah'] ?? 1)) ?> unit
+                                </p>
+                                <p class="text-xs text-slate-500 mt-1 truncate">
+                                    Lokasi: <?= e($d['lokasi'] ?: '-') ?> · Kondisi: <?= e($d['kondisi'] ?: '-') ?>
+                                </p>
                             </div>
-                            <div class="hidden lg:flex items-center gap-3 min-w-0">
-                                <span class="w-8 h-8 rounded-full text-xs font-bold flex items-center justify-center shrink-0 <?= warna_avatar((int)$r['id_peminta']) ?>"><?= e(inisial($r['nama_peminta'])) ?></span>
-                                <span class="text-sm font-medium text-slate-700 truncate"><?= e($r['nama_peminta']) ?></span>
-                            </div>
-                            <div class="hidden lg:flex items-center gap-1.5 text-sm font-semibold text-slate-700"><?= icon('map-pin', 'w-4 h-4 text-slate-500') ?><?= e(format_jarak($r['jarak_km'])) ?></div>
-                            <div class="hidden lg:block"><?= badge_permintaan($r['status_req']) ?></div>
-                            <div class="hidden lg:block text-slate-300"><?= icon('chev-r', 'w-5 h-5') ?></div>
-                        </a>
+                        </article>
                     <?php endforeach; ?>
-                </div>
-            </div>
-            <p data-kosong class="<?= $permintaan ? 'hidden' : '' ?> text-xs text-slate-400 text-center py-10">Belum ada permintaan masuk.</p>
-        </section>
-
-        <div class="lg:hidden mt-5"><?php include __DIR__ . '/includes/banner.php'; ?></div>
-    </div>
-
-    <!-- ===== Kolom kanan (desktop) ===== -->
-    <aside class="hidden lg:block space-y-6">
-        <?php include __DIR__ . '/includes/banner.php'; ?>
-        <div class="bg-white border border-slate-200 rounded-3xl p-6">
-            <h3 class="font-bold text-base mb-4">Aktivitas Terbaru</h3>
-            <?php if (!$notifList): ?>
-                <p class="text-xs text-slate-400 py-4">Belum ada aktivitas.</p>
+                </section>
             <?php endif; ?>
-            <?php foreach (array_slice($notifList, 0, 3) as $i => $n): ?>
-                <div class="flex gap-3 <?= $i < 2 ? 'pb-5' : '' ?> relative">
-                    <?php if ($i < 2): ?><span class="absolute left-[5px] top-4 bottom-0 w-0.5 bg-slate-100"></span><?php endif; ?>
-                    <span class="w-3 h-3 mt-1 rounded-full shrink-0 relative z-10 <?= $n['dibaca'] ? 'bg-slate-300' : 'bg-[#2563EB]' ?>"></span>
-                    <div class="min-w-0">
-                        <p class="text-[13px] font-semibold text-slate-800"><?= e($n['judul']) ?></p>
-                        <p class="text-xs text-slate-400 mt-0.5"><?= e(waktu_relatif($n['created_at'])) ?></p>
-                    </div>
+        <?php else: ?>
+            <?php if (empty($myRequests)): ?>
+                <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center">
+                    <p class="text-sm font-semibold text-slate-800">Belum ada permintaan barang yang diajukan.</p>
+                    <p class="text-xs text-slate-500 mt-1">Jelajahi barang tersedia untuk mengajukan permintaan.</p>
+                    <a href="jelajahi.php" class="inline-block mt-4 px-4 py-2 rounded-xl bg-[#EEF2FF] text-[#2554E8] text-xs font-semibold hover:bg-blue-100 transition-colors">
+                        Jelajahi Barang
+                    </a>
                 </div>
-            <?php endforeach; ?>
-        </div>
-    </aside>
-</div>
+            <?php else: ?>
+                <section class="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-2xs">
+                    <table class="w-full text-left min-w-[540px]">
+                        <thead>
+                            <tr class="text-xs text-slate-500 border-b border-slate-100">
+                                <th class="font-semibold px-5 py-3.5">Barang</th>
+                                <th class="font-semibold px-4 py-3.5">Kategori</th>
+                                <th class="font-semibold px-4 py-3.5">Lokasi</th>
+                                <th class="font-semibold px-4 py-3.5">Tanggal</th>
+                                <th class="font-semibold px-5 py-3.5">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($myRequests as $req):
+                                $stRaw = (string) ($req['status_verifikasi'] ?? 'Pending');
+                                $stKey = strtolower($stRaw);
+                                $badgeClass = $statusBadge[$stKey] ?? 'bg-slate-100 text-slate-700';
+                            ?>
+                                <tr class="border-t border-slate-100 text-xs">
+                                    <td class="px-5 py-3.5 font-semibold text-slate-900">
+                                        <a href="ajukan-permintaan.php?id=<?= (int) $req['item_id'] ?>" class="hover:text-[#2554E8]">
+                                            <?= e($req['nama_barang']) ?>
+                                        </a>
+                                    </td>
+                                    <td class="px-4 py-3.5 text-slate-600"><?= e($req['kategori'] ?: '-') ?></td>
+                                    <td class="px-4 py-3.5 text-slate-600"><?= e($req['lokasi'] ?: '-') ?></td>
+                                    <td class="px-4 py-3.5 text-slate-500"><?= e($req['tanggal_pengajuan'] ?: '-') ?></td>
+                                    <td class="px-5 py-3.5">
+                                        <span class="inline-block px-2.5 py-1 rounded-full text-[10px] font-semibold <?= $badgeClass ?>">
+                                            <?= e($stRaw) ?>
+                                        </span>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </section>
+            <?php endif; ?>
+        <?php endif; ?>
+    </main>
 
-<?php
-$skripHalaman = <<<'JS'
-<script>
-(function () {
-    var CHIP_AKTIF = ['bg-[#2563EB]', 'text-white', 'border-[#2563EB]'];
-    var CHIP_NON   = ['bg-white', 'text-slate-600', 'border-slate-200'];
-    var TAB_AKTIF  = ['border-[#2563EB]', 'text-[#2563EB]', 'font-bold'];
-    var TAB_NON    = ['border-transparent', 'text-slate-500', 'font-medium'];
-    var BADGE_AKTIF = ['bg-blue-100', 'text-[#2563EB]'];
-    var BADGE_NON   = ['bg-slate-100', 'text-slate-500'];
+    <!-- Bottom Navigation Bar (Mobile only) -->
+    <nav class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-100 px-3 py-2 flex items-center justify-around z-30">
+        <a href="beranda.php" class="flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600 py-1 px-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+            </svg>
+            <span class="text-[10px] font-medium">Beranda</span>
+        </a>
 
-    function setKelas(el, aktif, on, off) {
-        on.forEach(function (c) { el.classList.toggle(c, aktif); });
-        off.forEach(function (c) { el.classList.toggle(c, !aktif); });
-    }
+        <a href="jelajahi.php" class="flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600 py-1 px-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9"/>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M14.5 9.5l-2 5-5 2 2-5 5-2z"/>
+            </svg>
+            <span class="text-[10px] font-medium">Jelajahi</span>
+        </a>
 
-    function terapkanFilter(panel) {
-        var chips = panel.querySelector('[data-chips]');
-        var f = chips ? chips.getAttribute('data-aktif') : 'semua';
-        var input = document.getElementById('cariBarang');
-        var q = input ? input.value.trim().toLowerCase() : '';
-        var tampil = 0;
-        panel.querySelectorAll('[data-item]').forEach(function (el) {
-            var ok = (f === 'semua' || el.dataset.status === f) && (q === '' || el.dataset.cari.indexOf(q) !== -1);
-            el.style.display = ok ? '' : 'none';
-            if (ok) tampil++;
-        });
-        var kosong = panel.querySelector('[data-kosong]');
-        if (kosong) kosong.classList.toggle('hidden', tampil > 0);
-    }
+        <a href="bagikan.php" class="flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600 py-1 px-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9"/>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v8m-4-4h8"/>
+            </svg>
+            <span class="text-[10px] font-medium">Bagikan</span>
+        </a>
 
-    function pilihTab(nama) {
-        document.querySelectorAll('[data-panel]').forEach(function (el) { el.classList.toggle('hidden', el.dataset.panel !== nama); });
-        var ind = document.getElementById('pillIndikator');
-        if (ind) ind.style.transform = nama === 'donasi' ? 'translateX(0)' : 'translateX(100%)';
-        document.querySelectorAll('.tab-m').forEach(function (b) {
-            var a = b.dataset.tab === nama;
-            b.classList.toggle('text-white', a); b.classList.toggle('text-slate-900', !a);
-        });
-        document.querySelectorAll('.tab-d').forEach(function (b) {
-            var a = b.dataset.tab === nama;
-            setKelas(b, a, TAB_AKTIF, TAB_NON);
-            setKelas(b.querySelector('.tab-badge'), a, BADGE_AKTIF, BADGE_NON);
-        });
-    }
+        <a href="status-donasi.php" class="flex flex-col items-center gap-1 text-[#2554E8] py-1 px-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
+            </svg>
+            <span class="text-[10px] font-semibold">Aktivitas</span>
+        </a>
 
-    document.querySelectorAll('[data-tab]').forEach(function (b) {
-        b.addEventListener('click', function () { pilihTab(b.dataset.tab); });
-    });
-
-    document.querySelectorAll('[data-chips]').forEach(function (c) {
-        c.addEventListener('click', function (e) {
-            var b = e.target.closest('[data-filter]');
-            if (!b) return;
-            c.setAttribute('data-aktif', b.dataset.filter);
-            c.querySelectorAll('[data-filter]').forEach(function (x) { setKelas(x, x === b, CHIP_AKTIF, CHIP_NON); });
-            terapkanFilter(c.closest('section'));
-        });
-    });
-
-    var cari = document.getElementById('cariBarang');
-    if (cari) cari.addEventListener('input', function () {
-        document.querySelectorAll('section[data-panel]').forEach(terapkanFilter);
-    });
-})();
-</script>
-JS;
-include __DIR__ . '/includes/footer.php';
+        <a href="profil.php" class="flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600 py-1 px-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+            </svg>
+            <span class="text-[10px] font-medium">Profil</span>
+        </a>
+    </nav>
+</body>
+</html>
