@@ -6,12 +6,23 @@ date_default_timezone_set('Asia/Makassar'); // WITA
    true  = tampilan saja (data contoh, tanpa login & database)
    false = terhubung database (butuh login admin + tabel siap)
    ============================================================ */
-const MODE_PREVIEW = true;
+const MODE_PREVIEW = false;
 
 /* Jumlah baris pada tabel "Donasi terbaru" & "Permintaan terbaru" */
 const BATAS_TERBARU = 3;
 
 /* ---------- Helper ---------- */
+
+function kolom_tabel_ada($conn, $tabel, $kolom) {
+    $res = mysqli_query($conn, "SHOW COLUMNS FROM `{$tabel}` LIKE '{$kolom}'");
+    if ($res) {
+        $ada = mysqli_num_rows($res) > 0;
+        mysqli_free_result($res);
+        return $ada;
+    }
+    return false;
+}
+
 function e($teks) {
     return htmlspecialchars((string) $teks, ENT_QUOTES, 'UTF-8');
 }
@@ -36,10 +47,22 @@ function ambil_satu($conn, $sql, $types = '', ...$params) {
     return $semua[0] ?? null;
 }
 
-// path foto jika filenya ada di folder uploads, selain itu null
-function foto_ada($file, $folder = 'uploads/') {
-    if (!empty($file) && file_exists(__DIR__ . '/' . $folder . $file)) {
-        return $folder . $file;
+// Cek foto di folder uploads/ (dalam admin) atau ../uploads/ (root proyek)
+function foto_ada($file) {
+    if (empty($file)) {
+        return null;
+    }
+    $clean = ltrim(str_replace('\\', '/', (string) $file), '/');
+    $kandidat = [
+        $clean,
+        'uploads/' . $clean,
+        '../uploads/' . $clean,
+        '../' . $clean,
+    ];
+    foreach ($kandidat as $path) {
+        if (is_file(__DIR__ . '/' . $path)) {
+            return $path;
+        }
     }
     return null;
 }
@@ -101,17 +124,17 @@ if (MODE_PREVIEW) {
         ['barang' => 'Rak Buku Kecil',      'pemohon' => 'Komang Ayu',       'status' => 'Ditolak'],
     ];
 } else {
-    session_start();
-    require_once 'config/database.php';
+session_start();
+    require_once __DIR__ . '/../config/database.php';
 
-    if (!isset($_SESSION['user_id'])) {
-        header("Location: index.php");
+    $user_id = (int) ($_SESSION['user']['id'] ?? $_SESSION['user_id'] ?? 0);
+    if ($user_id <= 0) {
+        header("Location: ../masuk.php");
         exit;
     }
-    $user_id = (int) $_SESSION['user_id'];
 
     $admin = ambil_satu($conn, "SELECT nama, role FROM users WHERE id = ?", "i", $user_id);
-    if (!$admin || $admin['role'] !== 'admin') {
+    if (!$admin || ($admin['role'] ?? '') !== 'admin') {
         http_response_code(403);
         die("Akses ditolak. Halaman ini hanya untuk admin.");
     }
@@ -153,15 +176,38 @@ if (MODE_PREVIEW) {
     }
 
     /* --- Donasi per kategori --- */
-    $kategori = ambil_semua(
-        $conn,
-        "SELECT k.nama, COUNT(i.id) AS total
-         FROM kategori k
-         LEFT JOIN items i ON i.kategori_id = k.id
-         GROUP BY k.id, k.nama
-         ORDER BY total DESC, k.nama ASC
-         LIMIT 6"
-    );
+    $punya_kategori_id = kolom_tabel_ada($conn, 'items', 'kategori_id');
+    $punya_kategori    = kolom_tabel_ada($conn, 'items', 'kategori');
+
+    if ($punya_kategori_id) {
+        $kategori = ambil_semua(
+            $conn,
+            "SELECT k.nama, COUNT(i.id) AS total
+             FROM kategori k
+             LEFT JOIN items i ON i.kategori_id = k.id
+             GROUP BY k.id, k.nama
+             ORDER BY total DESC, k.nama ASC
+             LIMIT 6"
+        );
+    } elseif ($punya_kategori) {
+        $kategori = ambil_semua(
+            $conn,
+            "SELECT k.nama, COUNT(i.id) AS total
+             FROM kategori k
+             LEFT JOIN items i ON LOWER(TRIM(i.kategori)) = LOWER(TRIM(k.nama))
+             GROUP BY k.id, k.nama
+             ORDER BY total DESC, k.nama ASC
+             LIMIT 6"
+        );
+    } else {
+        $kategori = ambil_semua(
+            $conn,
+            "SELECT nama, 0 AS total
+             FROM kategori
+             ORDER BY nama ASC
+             LIMIT 6"
+        );
+    }
 
     /* --- Donasi terbaru --- */
     $batas = BATAS_TERBARU;
@@ -241,21 +287,19 @@ $ikon = [
     'pengguna'   => '<circle cx="9" cy="8" r="3.5" fill="currentColor" stroke="none"/><path d="M2 20c0-3.6 3-6 7-6s7 2.4 7 6z" fill="currentColor" stroke="none"/><circle cx="17.5" cy="9" r="2.5" fill="currentColor" stroke="none"/><path d="M17.2 14c2.9 0 4.8 1.8 4.8 4.5V20h-4.2" fill="currentColor" stroke="none"/>',
     'permintaan' => '<rect x="3" y="8" width="18" height="12" rx="2.5"/><path d="M9 8V6a2 2 0 012-2h2a2 2 0 012 2v2M3 14h18"/>',
     'kategori'   => '<path d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
-    'laporan'    => '<path d="M5 22V3"/><path d="M5 4h13l-3 4.5 3 4.5H5"/>',
     'pengaturan' => '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/>',
     'logo'       => '<path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"/><path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 15 6 6"/><path d="M19.5 8.5c.7-.7 1.5-1.6 1.5-2.7A2.73 2.73 0 0 0 16 4a2.78 2.78 0 0 0-5 1.8c0 1.2.8 2 1.5 2.8L16 12Z"/>',
     'menunggu'   => '<path d="M5 22V3"/><path d="M5 4h13l-3 4.5 3 4.5H5"/>',
 ];
 
-/* ---------- Menu sidebar ---------- */
+/* ---------- Menu sidebar (tanpa Laporan) ---------- */
 $menu = [
-    ['kunci' => 'beranda',    'label' => 'Beranda',          'url' => 'beranda-admin.php'],
-    ['kunci' => 'donasi',     'label' => 'Kelola Donasi',    'url' => 'kelola-donasi.php'],
-    ['kunci' => 'pengguna',   'label' => 'Kelola Pengguna',  'url' => 'kelola-pengguna.php'],
-    ['kunci' => 'permintaan', 'label' => 'Kelola Permintaan','url' => 'kelola-permintaan.php'],
-    ['kunci' => 'kategori',   'label' => 'Kategori Barang',  'url' => 'kategori-barang.php'],
-    ['kunci' => 'laporan',    'label' => 'Laporan',          'url' => 'laporan.php'],
-    ['kunci' => 'pengaturan', 'label' => 'Pengaturan',       'url' => 'pengaturan.php'],
+    ['kunci' => 'beranda',    'label' => 'Beranda',           'url' => 'beranda-admin.php'],
+    ['kunci' => 'donasi',     'label' => 'Kelola Donasi',     'url' => 'kelola-donasi.php'],
+    ['kunci' => 'pengguna',   'label' => 'Kelola Pengguna',   'url' => 'kelola-pengguna.php'],
+    ['kunci' => 'permintaan', 'label' => 'Kelola Permintaan', 'url' => 'kelola-permintaan.php'],
+    ['kunci' => 'kategori',   'label' => 'Kategori Barang',   'url' => 'kategori-barang.php'],
+    ['kunci' => 'pengaturan', 'label' => 'Pengaturan',        'url' => 'pengaturan.php'],
 ];
 $menu_aktif = 'beranda';
 
@@ -358,7 +402,7 @@ $kartu = [
                     </span>
                     <div class="leading-tight">
                         <p class="font-semibold text-slate-800"><?= e($admin_nama); ?></p>
-                        <a href="logout.php" class="text-sm text-red-600 hover:underline">Keluar</a>
+                        <a href="../keluar.php" class="text-sm text-red-600 hover:underline">Keluar</a>
                     </div>
                 </div>
             </div>
@@ -417,7 +461,6 @@ $kartu = [
                         <?php endif; ?>
 
                         <?php foreach ($kategori as $k):
-                            // skala diberi ruang 25% supaya batang terpanjang tidak memenuhi lintasan
                             $lebar = round((int) $k['total'] / ($maks_kategori * 1.25) * 100);
                         ?>
                             <div>

@@ -5,84 +5,91 @@
    ============================================================ */
 require_once 'admin-layout.php';
 
-if (!function_exists('data_contoh_permintaan')) {
-    function data_contoh_permintaan() {
-        $barang   = ['Kemeja Flanel', 'Buku Cerita Anak', 'Kipas Angin', 'Jaket Hoodie', 'Rak Buku'];
-        $kategori = ['Pakaian', 'Buku', 'Elektronik', 'Pakaian', 'Perabot'];
-        $donatur  = ['Made Wijaya', 'Ni Luh Putri', 'Komang Ayu', 'Kadek Arya', 'Nadya Prameswari'];
-        $peminta  = ['Putu Bagus', 'Kadek Dewi', 'Komang Adi', 'Ketut Sari', 'Wayan Eka'];
-        $lokasi   = ['Denpasar', 'Badung', 'Gianyar', 'Tabanan', 'Denpasar'];
-        $status   = ['menunggu', 'terverifikasi', 'ditolak'];
-        $hasil    = [];
-        for ($i = 1; $i <= 15; $i++) {
-            $k = ($i - 1) % 5;
-            $pm = $peminta[($i - 1) % count($peminta)];
-            $hasil[] = [
-                'id'            => $i,
-                'nama'          => $barang[$k],
-                'kategori'      => $kategori[$k],
-                'donatur'       => $donatur[$k],
-                'peminta'       => $pm,
-                'peminta_email' => strtolower(str_replace(' ', '.', $pm)) . '@gmail.com',
-                'lokasi'        => $lokasi[$k],
-                'created_at'    => date('Y-m-d', strtotime('2026-07-01 +' . $i . ' day')),
-                'status'        => $status[($i - 1) % 3],
-                'deskripsi'     => 'Membutuhkan ' . strtolower($barang[$k]) . ' untuk keperluan sehari-hari.',
-                'foto'          => '',
-            ];
-        }
-        return $hasil;
-    }
-}
-
 $id         = (int) ($_GET['id'] ?? $_POST['id'] ?? 0);
 $konfirmasi = isset($_GET['konfirmasi']);
 $url_detail = 'data-permintaan.php?id=' . $id;
 
+/* ---------- Deteksi kolom tabel permintaan, items, & users ---------- */
+$kolom_pk      = kolom_tabel_ada($conn, 'permintaan', 'id_permintaan') ? 'id_permintaan' : 'id';
+$kolom_fk_item = kolom_tabel_ada($conn, 'permintaan', 'id_barang') ? 'id_barang' : 'id_item';
+$kolom_tgl     = kolom_tabel_ada($conn, 'permintaan', 'tanggal_pengajuan') ? 'tanggal_pengajuan' : 'created_at';
+$kolom_status  = kolom_tabel_ada($conn, 'permintaan', 'status_verifikasi') ? 'status_verifikasi' : 'status';
+
+$punya_kategori_id = kolom_tabel_ada($conn, 'items', 'kategori_id');
+$punya_kategori    = kolom_tabel_ada($conn, 'items', 'kategori');
+$punya_deskripsi   = kolom_tabel_ada($conn, 'items', 'deskripsi');
+$punya_foto        = kolom_tabel_ada($conn, 'items', 'foto');
+$punya_lokasi_item = kolom_tabel_ada($conn, 'items', 'lokasi');
+$punya_lokasi_user = kolom_tabel_ada($conn, 'users', 'lokasi');
+$punya_alamat_user = kolom_tabel_ada($conn, 'users', 'alamat');
+
 /* ---------- Proses hapus permintaan ---------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'hapus' && $id > 0) {
-    if (!MODE_PREVIEW && !hash_equals($csrf, $_POST['csrf'] ?? '')) {
+    if (!hash_equals($csrf, $_POST['csrf'] ?? '')) {
         http_response_code(400);
         die("Permintaan tidak valid.");
     }
-    if (!MODE_PREVIEW) {
-        $stmt = mysqli_prepare($conn, "DELETE FROM permintaan WHERE id = ?");
-        mysqli_stmt_bind_param($stmt, "i", $id);
-        mysqli_stmt_execute($stmt);
-        mysqli_stmt_close($stmt);
-    }
+    jalankan($conn, "DELETE FROM permintaan WHERE `{$kolom_pk}` = ?", "i", $id);
     header("Location: kelola-permintaan.php?ok=hapus");
     exit;
 }
 
+/* ---------- Susun ekspresi SELECT ---------- */
+if ($punya_kategori_id && $punya_kategori) {
+    $select_kategori = "COALESCE(k.nama, i.kategori, '-')";
+    $join_kategori   = "LEFT JOIN kategori k ON k.id = i.kategori_id";
+} elseif ($punya_kategori_id) {
+    $select_kategori = "COALESCE(k.nama, '-')";
+    $join_kategori   = "LEFT JOIN kategori k ON k.id = i.kategori_id";
+} elseif ($punya_kategori) {
+    $select_kategori = "COALESCE(i.kategori, '-')";
+    $join_kategori   = "";
+} else {
+    $select_kategori = "'-'";
+    $join_kategori   = "";
+}
+
+$kandidat_lokasi = [];
+if ($punya_lokasi_item) $kandidat_lokasi[] = "NULLIF(i.lokasi, '')";
+if ($punya_lokasi_user) $kandidat_lokasi[] = "NULLIF(ud.lokasi, '')";
+if ($punya_alamat_user) $kandidat_lokasi[] = "NULLIF(ud.alamat, '')";
+$select_lokasi = !empty($kandidat_lokasi)
+    ? "COALESCE(" . implode(', ', $kandidat_lokasi) . ", '-')"
+    : "'-'";
+
+$select_deskripsi = $punya_deskripsi ? "COALESCE(i.deskripsi, '-')" : "'-'";
+$select_foto      = $punya_foto ? "COALESCE(i.foto, '')" : "''";
+
+$expr_status_norm = "CASE
+    WHEN LOWER(COALESCE(p.`{$kolom_status}`, '')) IN ('disetujui', 'terverifikasi', 'diterima') THEN 'terverifikasi'
+    WHEN LOWER(COALESCE(p.`{$kolom_status}`, '')) IN ('ditolak', 'batal', 'dibatalkan') THEN 'ditolak'
+    ELSE 'menunggu'
+END";
+
 /* ---------- Ambil data permintaan ---------- */
 $p = null;
 if ($id > 0) {
-    if (MODE_PREVIEW) {
-        foreach (data_contoh_permintaan() as $row) {
-            if ((int) $row['id'] === $id) {
-                $p = $row;
-                break;
-            }
-        }
-    } else {
-        // Sesuaikan nama kolom/tabel dengan database Anda bila berbeda
-        $p = ambil_satu(
-            $conn,
-            "SELECT p.id, i.nama_barang AS nama, i.kategori, i.deskripsi, i.foto,
-                    COALESCE(i.lokasi, ud.lokasi) AS lokasi,
-                    p.created_at,
-                    COALESCE(p.status, 'menunggu') AS status,
-                    ud.nama AS donatur,
-                    up.nama AS peminta, up.email AS peminta_email
-             FROM permintaan p
-             JOIN items i       ON i.id = p.id_item
-             LEFT JOIN users ud ON ud.id = i.user_id
-             LEFT JOIN users up ON up.id = p.id_penerima
-             WHERE p.id = ?",
-            "i", $id
-        );
-    }
+    $p = ambil_satu(
+        $conn,
+        "SELECT p.`{$kolom_pk}` AS id,
+                i.nama_barang AS nama,
+                {$select_kategori} AS kategori,
+                {$select_deskripsi} AS deskripsi,
+                {$select_foto} AS foto,
+                {$select_lokasi} AS lokasi,
+                p.`{$kolom_tgl}` AS created_at,
+                ({$expr_status_norm}) AS status,
+                ud.nama AS donatur,
+                up.nama AS peminta,
+                up.email AS peminta_email
+         FROM permintaan p
+         JOIN items i       ON i.id = p.`{$kolom_fk_item}`
+         {$join_kategori}
+         LEFT JOIN users ud ON ud.id = i.user_id
+         LEFT JOIN users up ON up.id = p.id_penerima
+         WHERE p.`{$kolom_pk}` = ?",
+        "i", $id
+    );
 }
 
 if (!$p) {

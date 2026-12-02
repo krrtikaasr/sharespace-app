@@ -1,41 +1,12 @@
 <?php
 /* ============================================================
    kelola-permintaan.php  -  daftar permintaan barang (admin)
-   Mode preview / database diatur di admin-layout.php
+   Terhubung ke database melalui admin-layout.php
    ============================================================ */
 require_once 'admin-layout.php';
 
 function url_daftar($filter, $halaman, $tambah = []) {
     return 'kelola-permintaan.php?' . http_build_query(array_merge(['status' => $filter, 'hal' => $halaman], $tambah));
-}
-
-// data contoh untuk mode preview
-function data_contoh_permintaan() {
-    $barang   = ['Kemeja Flanel', 'Buku Cerita Anak', 'Kipas Angin', 'Jaket Hoodie', 'Rak Buku', 'Sepatu Sekolah', 'Lampu Belajar', 'Selimut Tebal', 'Tas Ransel', 'Meja Lipat'];
-    $kategori = ['Pakaian', 'Buku', 'Elektronik', 'Pakaian', 'Perabot', 'Pakaian', 'Elektronik', 'Perabot', 'Pakaian', 'Perabot'];
-    $donatur  = ['Made Wijaya', 'Ni Luh Putri', 'Komang Ayu', 'Kadek Arya', 'Nadya Prameswari'];
-    $peminta  = ['Rani Putri', 'Putu Dharma', 'Ayu Lestari', 'Wayan Sudira', 'Gede Pratama'];
-    $lokasi   = ['Denpasar', 'Badung', 'Gianyar', 'Tabanan', 'Denpasar'];
-    $status   = ['terverifikasi', 'terverifikasi', 'ditolak', 'menunggu', 'menunggu', 'terverifikasi', 'ditolak', 'menunggu', 'terverifikasi', 'menunggu'];
-    $hasil    = [];
-    for ($i = 1; $i <= 23; $i++) {
-        $k = ($i - 1) % 10;
-        $p = $peminta[($i - 1) % count($peminta)];
-        $hasil[] = [
-            'id'            => $i,
-            'nama'          => $barang[$k],
-            'kategori'      => $kategori[$k],
-            'donatur'       => $donatur[($i - 1) % count($donatur)],
-            'peminta'       => $p,
-            'peminta_email' => strtolower(str_replace(' ', '.', $p)) . '@gmail.com',
-            'lokasi'        => $lokasi[($i - 1) % count($lokasi)],
-            'created_at'    => date('Y-m-d', strtotime('2026-06-23 +' . ($i * 2) . ' day')),
-            'status'        => $status[$k],
-            'deskripsi'     => $barang[$k] . ' dalam kondisi baik, baru dipakai 1x.',
-            'foto'          => '',
-        ];
-    }
-    return $hasil;
 }
 
 /* ---------- Parameter halaman ---------- */
@@ -47,85 +18,110 @@ $halaman_ini   = max(1, (int) ($_GET['hal'] ?? 1));
 $konfirmasi_id = (int) ($_GET['konfirmasi'] ?? 0);
 $ok            = $_GET['ok'] ?? '';
 
+/* ---------- Deteksi struktur kolom tabel permintaan, items, & users ---------- */
+$kolom_pk      = kolom_tabel_ada($conn, 'permintaan', 'id_permintaan') ? 'id_permintaan' : 'id';
+$kolom_fk_item = kolom_tabel_ada($conn, 'permintaan', 'id_barang') ? 'id_barang' : 'id_item';
+$kolom_tgl     = kolom_tabel_ada($conn, 'permintaan', 'tanggal_pengajuan') ? 'tanggal_pengajuan' : 'created_at';
+$kolom_status  = kolom_tabel_ada($conn, 'permintaan', 'status_verifikasi') ? 'status_verifikasi' : 'status';
+
+$punya_kategori_id = kolom_tabel_ada($conn, 'items', 'kategori_id');
+$punya_kategori    = kolom_tabel_ada($conn, 'items', 'kategori');
+$punya_lokasi_item = kolom_tabel_ada($conn, 'items', 'lokasi');
+$punya_lokasi_user = kolom_tabel_ada($conn, 'users', 'lokasi');
+$punya_alamat_user = kolom_tabel_ada($conn, 'users', 'alamat');
+
 /* ---------- Proses hapus permintaan ---------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'hapus') {
     $id = (int) ($_POST['id'] ?? 0);
 
-    if (!MODE_PREVIEW && !hash_equals($csrf, $_POST['csrf'] ?? '')) {
+    if (!hash_equals($csrf, $_POST['csrf'] ?? '')) {
         http_response_code(400);
         die("Permintaan tidak valid.");
     }
 
     if ($id > 0) {
-        if (!MODE_PREVIEW) {
-            $stmt = mysqli_prepare($conn, "DELETE FROM permintaan WHERE id = ?");
-            mysqli_stmt_bind_param($stmt, "i", $id);
-            mysqli_stmt_execute($stmt);
-            mysqli_stmt_close($stmt);
-        }
+        jalankan($conn, "DELETE FROM permintaan WHERE `{$kolom_pk}` = ?", "i", $id);
         header("Location: " . url_daftar($filter, $halaman_ini, ['ok' => 'hapus']));
         exit;
     }
 }
 
-/* ---------- Ambil data permintaan ---------- */
-if (MODE_PREVIEW) {
-    $semua = data_contoh_permintaan();
-    if ($filter !== 'semua') {
-        $semua = array_values(array_filter($semua, function ($p) use ($filter) {
-            return $p['status'] === $filter;
-        }));
-    }
-    $total = count($semua);
-
-    $total_halaman = max(1, (int) ceil($total / PER_HALAMAN));
-    $halaman_ini   = min($halaman_ini, $total_halaman);
-    $offset        = ($halaman_ini - 1) * PER_HALAMAN;
-
-    $permintaan = array_slice($semua, $offset, PER_HALAMAN);
+/* ---------- Susun ekspresi SELECT & WHERE ---------- */
+if ($punya_kategori_id && $punya_kategori) {
+    $select_kategori = "COALESCE(k.nama, i.kategori, '-')";
+    $join_kategori   = "LEFT JOIN kategori k ON k.id = i.kategori_id";
+} elseif ($punya_kategori_id) {
+    $select_kategori = "COALESCE(k.nama, '-')";
+    $join_kategori   = "LEFT JOIN kategori k ON k.id = i.kategori_id";
+} elseif ($punya_kategori) {
+    $select_kategori = "COALESCE(i.kategori, '-')";
+    $join_kategori   = "";
 } else {
-    $where = "1=1";
-    $types = '';
-    $param = [];
-    if ($filter !== 'semua') {
-        $where .= " AND COALESCE(p.status, 'menunggu') = ?";
-        $types .= 's';
-        $param[] = $filter;
-    }
-
-    $total = (int) ambil_satu($conn, "SELECT COUNT(*) AS n FROM permintaan p WHERE $where", $types, ...$param)['n'];
-
-    $total_halaman = max(1, (int) ceil($total / PER_HALAMAN));
-    $halaman_ini   = min($halaman_ini, $total_halaman);
-    $offset        = ($halaman_ini - 1) * PER_HALAMAN;
-    $batas         = PER_HALAMAN;
-
-    // Sesuaikan nama kolom/tabel dengan database Anda bila berbeda
-    $permintaan = ambil_semua(
-        $conn,
-        "SELECT p.id, i.nama_barang AS nama, i.kategori,
-                COALESCE(i.lokasi, ud.lokasi) AS lokasi,
-                p.created_at,
-                COALESCE(p.status, 'menunggu') AS status,
-                ud.nama AS donatur,
-                up.nama AS peminta, up.email AS peminta_email
-         FROM permintaan p
-         JOIN items i       ON i.id = p.id_item
-         LEFT JOIN users ud ON ud.id = i.user_id
-         LEFT JOIN users up ON up.id = p.id_penerima
-         WHERE $where
-         ORDER BY p.created_at DESC, p.id DESC
-         LIMIT ? OFFSET ?",
-        $types . 'ii', ...array_merge($param, [$batas, $offset])
-    );
+    $select_kategori = "'-'";
+    $join_kategori   = "";
 }
+
+$kandidat_lokasi = [];
+if ($punya_lokasi_item) $kandidat_lokasi[] = "NULLIF(i.lokasi, '')";
+if ($punya_lokasi_user) $kandidat_lokasi[] = "NULLIF(ud.lokasi, '')";
+if ($punya_alamat_user) $kandidat_lokasi[] = "NULLIF(ud.alamat, '')";
+$select_lokasi = !empty($kandidat_lokasi)
+    ? "COALESCE(" . implode(', ', $kandidat_lokasi) . ", '-')"
+    : "'-'";
+
+// Normalisasi status dari berbagai variasi penamaan di database ('Pending', 'Menunggu', 'Disetujui', 'Terverifikasi', 'Ditolak')
+$expr_status_norm = "CASE
+    WHEN LOWER(COALESCE(p.`{$kolom_status}`, '')) IN ('disetujui', 'terverifikasi', 'diterima') THEN 'terverifikasi'
+    WHEN LOWER(COALESCE(p.`{$kolom_status}`, '')) IN ('ditolak', 'batal', 'dibatalkan') THEN 'ditolak'
+    ELSE 'menunggu'
+END";
+
+$where = "1=1";
+$types = '';
+$param = [];
+
+if ($filter !== 'semua') {
+    $where  .= " AND ({$expr_status_norm}) = ?";
+    $types  .= 's';
+    $param[] = $filter;
+}
+
+$total = (int) ambil_satu($conn, "SELECT COUNT(*) AS n FROM permintaan p WHERE $where", $types, ...$param)['n'];
+
+$total_halaman = max(1, (int) ceil($total / PER_HALAMAN));
+$halaman_ini   = min($halaman_ini, $total_halaman);
+$offset        = ($halaman_ini - 1) * PER_HALAMAN;
+$batas         = PER_HALAMAN;
+
+$permintaan = ambil_semua(
+    $conn,
+    "SELECT p.`{$kolom_pk}` AS id,
+            i.nama_barang AS nama,
+            {$select_kategori} AS kategori,
+            {$select_lokasi} AS lokasi,
+            p.`{$kolom_tgl}` AS created_at,
+            ({$expr_status_norm}) AS status,
+            ud.nama AS donatur,
+            up.nama AS peminta,
+            up.email AS peminta_email
+     FROM permintaan p
+     JOIN items i       ON i.id = p.`{$kolom_fk_item}`
+     {$join_kategori}
+     LEFT JOIN users ud ON ud.id = i.user_id
+     LEFT JOIN users up ON up.id = p.id_penerima
+     WHERE $where
+     ORDER BY p.`{$kolom_tgl}` DESC, p.`{$kolom_pk}` DESC
+     LIMIT ? OFFSET ?",
+    $types . 'ii',
+    ...array_merge($param, [$batas, $offset])
+);
 
 /* ---------- Tampilan ---------- */
 $pil = [
-    'semua'         => ['Semua',             'border-blue-500 bg-blue-50 text-blue-600'],
+    'semua'         => ['Semua',               'border-blue-500 bg-blue-50 text-blue-600'],
     'menunggu'      => ['Menunggu Verifikasi', 'border-amber-400 bg-amber-100 text-amber-700'],
-    'terverifikasi' => ['Terverifikasi',     'border-green-500 bg-green-100 text-green-700'],
-    'ditolak'       => ['Ditolak',           'border-red-500 bg-red-100 text-red-600'],
+    'terverifikasi' => ['Terverifikasi',       'border-green-500 bg-green-100 text-green-700'],
+    'ditolak'       => ['Ditolak',             'border-red-500 bg-red-100 text-red-600'],
 ];
 $pil_biasa = 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50';
 
@@ -140,11 +136,11 @@ layout_awal('Kelola Permintaan', 'permintaan');
 
             <!-- Judul -->
             <h1 class="text-3xl lg:text-4xl font-bold text-slate-900">Kelola Permintaan</h1>
-            <p class="text-sm text-slate-500 mt-2">Atur data donasi disini.</p>
+            <p class="text-sm text-slate-500 mt-2">Atur data permintaan barang disini.</p>
 
             <?php if ($ok === 'hapus'): ?>
                 <div class="mt-5 bg-green-50 text-green-700 text-sm rounded-xl px-4 py-3">
-                    Data permintaan berhasil dihapus.<?= MODE_PREVIEW ? ' (mode preview, perubahan tidak disimpan)' : ''; ?>
+                    Data permintaan berhasil dihapus.
                 </div>
             <?php endif; ?>
 

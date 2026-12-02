@@ -2,23 +2,13 @@
 /* ============================================================
    admin-layout.php
    File bersama untuk halaman admin: helper, autentikasi,
-   menu, dan kerangka tampilan (sidebar bisa dibuka/tutup).
-   Dipakai oleh: kelola-donasi.php dan data-donasi.php
+   menu (tanpa Laporan), dan kerangka tampilan.
    ============================================================ */
 date_default_timezone_set('Asia/Makassar'); // WITA
 
-/* ============================================================
-   MODE PREVIEW
-   true  = tampilan saja (data contoh, tanpa login & database)
-   false = terhubung database (butuh login admin + tabel siap)
-   ============================================================ */
-const MODE_PREVIEW = true;
-
-/* Jumlah donasi per halaman */
-const PER_HALAMAN = 10;
-
-/* Folder tempat foto barang disimpan (untuk mode database) */
-const FOLDER_FOTO = 'uploads/';
+const MODE_PREVIEW = false;
+const PER_HALAMAN  = 10;
+const FOLDER_FOTO  = '../uploads/';
 
 /* ---------- Helper ---------- */
 function e($teks) {
@@ -27,6 +17,9 @@ function e($teks) {
 
 function ambil_semua($conn, $sql, $types = '', ...$params) {
     $stmt = mysqli_prepare($conn, $sql);
+    if (!$stmt) {
+        die("Query error: " . mysqli_error($conn));
+    }
     if ($types !== '') {
         mysqli_stmt_bind_param($stmt, $types, ...$params);
     }
@@ -34,107 +27,114 @@ function ambil_semua($conn, $sql, $types = '', ...$params) {
     $res = mysqli_stmt_get_result($stmt);
     $data = [];
     while ($r = mysqli_fetch_assoc($res)) {
-        $data[] = $r;
+        $data[] =$r;
     }
     mysqli_stmt_close($stmt);
     return $data;
 }
 
-function ambil_satu($conn, $sql, $types = '', ...$params) {
-    $semua = ambil_semua($conn, $sql, $types, ...$params);
+function ambil_satu($conn, $sql,$types = '', ...$params) {$semua = ambil_semua($conn,$sql, $types, ...$params);
     return $semua[0] ?? null;
 }
 
+function jalankan($conn, $sql,$types = '', ...$params) {$stmt = mysqli_prepare($conn,$sql);
+    if (!$stmt) {
+        die("Query error: " . mysqli_error($conn));
+    }
+    if ($types !== '') {
+        mysqli_stmt_bind_param($stmt, $types, ...$params);
+    }
+    mysqli_stmt_execute($stmt);
+    mysqli_stmt_close($stmt);
+}
+
 function inisial($nama) {
-    $kata = preg_split('/\s+/', trim($nama));
+    $kata = preg_split('/\s+/', trim((string)$nama));
     if (count($kata) > 1) {
         return strtoupper(substr($kata[0], 0, 1) . substr(end($kata), 0, 1));
     }
     return strtoupper(substr($kata[0] ?? '', 0, 2)) ?: '?';
 }
 
-function tgl_panjang($tanggal) {
-    $bulan = [1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
-    $t = strtotime((string) $tanggal);
+function tgl_panjang($tanggal) {$bulan = [1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    $t = strtotime((string)$tanggal);
     if (!$t) return '-';
-    return date('j', $t) . ' ' . $bulan[(int) date('n', $t)] . ' ' . date('Y', $t);
+    return date('j', $t) . ' ' .$bulan[(int) date('n', $t)] . ' ' . date('Y', $t);
 }
 
-// daftar nomor halaman, contoh: [1, 2, '...', 8]
-function daftar_halaman($sekarang, $total) {
-    $tampil = [];
+function daftar_halaman($sekarang, $total) {$tampil = [];
     for ($i = 1; $i <= $total; $i++) {
-        if ($i === 1 || $i === $total || abs($i - $sekarang) <= 1) {
-            $tampil[] = $i;
+        if ($i === 1 || $i ===$total || abs($i -$sekarang) <= 1) {
+            $tampil[] =$i;
         }
     }
-    $hasil = [];
-    $sebelumnya = 0;
-    foreach ($tampil as $n) {
-        if ($n - $sebelumnya > 1) {
-            $hasil[] = '...';
+    $hasil = [];$sebelumnya = 0;
+    foreach ($tampil as$n) {
+        if ($n - $sebelumnya > 1) {$hasil[] = '...';
         }
-        $hasil[] = $n;
-        $sebelumnya = $n;
+        $hasil[] =$n;
+        $sebelumnya =$n;
     }
     return $hasil;
 }
 
-// data contoh untuk mode preview
-function data_contoh_donasi() {
-    $barang   = ['Kemeja Flanel', 'Buku Cerita Anak', 'Kipas Angin', 'Jaket Hoodie', 'Rak Buku', 'Sepatu Sekolah', 'Lampu Belajar', 'Selimut Tebal', 'Tas Ransel', 'Meja Lipat'];
-    $kategori = ['Pakaian', 'Buku', 'Elektronik', 'Pakaian', 'Perabot', 'Pakaian', 'Elektronik', 'Perabot', 'Pakaian', 'Perabot'];
-    $donatur  = ['Made Wijaya', 'Ni Luh Putri', 'Komang Ayu', 'Kadek Arya', 'Nadya Prameswari'];
-    $lokasi   = ['Denpasar', 'Badung', 'Gianyar', 'Tabanan', 'Denpasar'];
-    $hasil    = [];
-    for ($i = 1; $i <= 23; $i++) {
-        $k = ($i - 1) % 10;
-        $d = $donatur[($i - 1) % count($donatur)];
-        $hasil[] = [
-            'id'            => $i,
-            'nama'          => $barang[$k],
-            'kategori'      => $kategori[$k],
-            'donatur'       => $d,
-            'donatur_email' => strtolower(str_replace(' ', '.', $d)) . '@gmail.com',
-            'lokasi'        => $lokasi[($i - 1) % count($lokasi)],
-            'created_at'    => date('Y-m-d', strtotime('2026-06-23 +' . ($i * 2) . ' day')),
-            'status'        => ($k < 5) ? 'tersedia' : 'habis',
-            'deskripsi'     => $barang[$k] . ' dalam kondisi baik, baru dipakai 1x.',
-            'foto'          => '',
-        ];
+function kolom_tabel_ada($conn, $tabel,$kolom) {
+    $res = mysqli_query($conn, "SHOW COLUMNS FROM `{$tabel}` LIKE '{$kolom}'");
+    if ($res) {
+        $ada = mysqli_num_rows($res) > 0;
+        mysqli_free_result($res);
+        return $ada;
     }
-    return $hasil;
+    return false;
 }
 
 /* ---------- Autentikasi admin ---------- */
-if (MODE_PREVIEW) {
-    $csrf = '';
-} else {
+if (session_status() === PHP_SESSION_NONE) {
     session_start();
-    require_once 'config/database.php';
-
-    if (!isset($_SESSION['user_id'])) {
-        header("Location: index.php");
-        exit;
-    }
-    $user_id = (int) $_SESSION['user_id'];
-
-    $admin = ambil_satu($conn, "SELECT role FROM users WHERE id = ?", "i", $user_id);
-    if (!$admin || $admin['role'] !== 'admin') {
-        http_response_code(403);
-        die("Akses ditolak. Halaman ini hanya untuk admin.");
-    }
-    $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(16));
 }
 
-/* ---------- Ikon & menu ---------- */
+// Otomatis cari file koneksi di folder root proyek (../config/database.php atau ../includes/auth.php)
+$kandidat_koneksi = [
+    __DIR__ . '/../config/database.php',
+    __DIR__ . '/../includes/database.php',
+    __DIR__ . '/../includes/koneksi.php',
+    __DIR__ . '/../includes/auth.php',
+    __DIR__ . '/config/database.php',
+];
+foreach ($kandidat_koneksi as$file_kon) {
+    if (is_file($file_kon)) {
+        require_once $file_kon;
+        if (isset($conn) &&$conn instanceof mysqli) {
+            break;
+        }
+    }
+}
+
+if (!isset($conn) || !($conn instanceof mysqli)) {
+    die("Koneksi database (\$conn) tidak ditemukan. Pastikan file config/database.php ada di folder utama proyek.");
+}
+
+$user_id = (int) ($_SESSION['user']['id'] ?? $_SESSION['user_id'] ?? 0);
+if ($user_id <= 0) {
+    header("Location: ../masuk.php");
+    exit;
+}
+
+$admin = ambil_satu($conn, "SELECT nama, role FROM users WHERE id = ?", "i", $user_id);
+if (!$admin || ($admin['role'] ?? '') !== 'admin') {
+    http_response_code(403);
+    die("Akses ditolak. Halaman ini hanya untuk admin.");
+}
+$admin_nama =$admin['nama'] ?? 'Admin';
+$csrf =$_SESSION['csrf'] ??= bin2hex(random_bytes(16));
+
+/* ---------- Ikon & menu (tanpa Laporan) ---------- */
 $ikon = [
     'beranda'    => '<path d="M3 11l9-8 9 8v10a1 1 0 01-1 1h-5v-7H9v7H4a1 1 0 01-1-1V11z"/>',
     'donasi'     => '<path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><path d="M3 8l9 5 9-5M12 13v8M7.5 5.5l9 5"/>',
     'pengguna'   => '<circle cx="9" cy="8" r="3.5" fill="currentColor" stroke="none"/><path d="M2 20c0-3.6 3-6 7-6s7 2.4 7 6z" fill="currentColor" stroke="none"/><circle cx="17.5" cy="9" r="2.5" fill="currentColor" stroke="none"/><path d="M17.2 14c2.9 0 4.8 1.8 4.8 4.5V20h-4.2" fill="currentColor" stroke="none"/>',
     'permintaan' => '<rect x="3" y="8" width="18" height="12" rx="2.5"/><path d="M9 8V6a2 2 0 012-2h2a2 2 0 012 2v2M3 14h18"/>',
     'kategori'   => '<path d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
-    'laporan'    => '<path d="M5 22V3"/><path d="M5 4h13l-3 4.5 3 4.5H5"/>',
     'pengaturan' => '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/>',
     'logo'       => '<path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"/><path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 15 6 6"/><path d="M19.5 8.5c.7-.7 1.5-1.6 1.5-2.7A2.73 2.73 0 0 0 16 4a2.78 2.78 0 0 0-5 1.8c0 1.2.8 2 1.5 2.8L16 12Z"/>',
 ];
@@ -145,13 +145,12 @@ $menu = [
     ['kunci' => 'pengguna',   'label' => 'Kelola Pengguna',   'url' => 'kelola-pengguna.php'],
     ['kunci' => 'permintaan', 'label' => 'Kelola Permintaan', 'url' => 'kelola-permintaan.php'],
     ['kunci' => 'kategori',   'label' => 'Kategori Barang',   'url' => 'kategori-barang.php'],
-    ['kunci' => 'laporan',    'label' => 'Laporan',           'url' => 'laporan.php'],
     ['kunci' => 'pengaturan', 'label' => 'Pengaturan',        'url' => 'pengaturan.php'],
 ];
 
 /* ---------- Kerangka tampilan: bagian atas ---------- */
-function layout_awal($judul, $menu_aktif) {
-    global $ikon, $menu;
+function layout_awal($judul,$menu_aktif) {
+    global $ikon,$menu;
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -162,7 +161,6 @@ function layout_awal($judul, $menu_aktif) {
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script>
-        // Pulihkan status sidebar sebelum halaman tampil (mencegah kedip)
         try {
             if (localStorage.getItem('sidebar') === 'tutup' && window.innerWidth >= 1024) {
                 document.documentElement.classList.add('sb-tutup');
@@ -173,7 +171,6 @@ function layout_awal($judul, $menu_aktif) {
         body { font-family: 'Inter', sans-serif; }
         tr[id^="d"] { scroll-margin-top: 90px; }
 
-        /* ----- Sidebar ----- */
         #sidebar { width: 18rem; transition: width .2s ease, transform .2s ease; }
         .sb-label { white-space: nowrap; }
         #sb-overlay { display: none; }
@@ -208,7 +205,7 @@ function layout_awal($judul, $menu_aktif) {
         </div>
 
         <nav class="px-5 space-y-1.5" aria-label="Menu utama">
-            <?php foreach ($menu as $m): $aktif = ($m['kunci'] === $menu_aktif); ?>
+            <?php foreach ($menu as $m):$aktif = ($m['kunci'] ===$menu_aktif); ?>
                 <a href="<?= e($m['url']); ?>" title="<?= e($m['label']); ?>"
                    class="flex items-center gap-4 px-4 py-3.5 rounded-xl font-medium <?= $aktif ? 'bg-blue-50 text-blue-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'; ?>">
                     <svg class="w-6 h-6 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><?= $ikon[$m['kunci']]; ?></svg>

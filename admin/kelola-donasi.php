@@ -1,7 +1,7 @@
 <?php
 /* ============================================================
    kelola-donasi.php  -  daftar donasi (admin)
-   Mode preview / database diatur di admin-layout.php
+   Terhubung ke database melalui admin-layout.php
    ============================================================ */
 require_once 'admin-layout.php';
 
@@ -22,71 +22,98 @@ $ok            = $_GET['ok'] ?? '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'hapus') {
     $id = (int) ($_POST['id'] ?? 0);
 
-    if (!MODE_PREVIEW && !hash_equals($csrf, $_POST['csrf'] ?? '')) {
+    if (!hash_equals($csrf, $_POST['csrf'] ?? '')) {
         http_response_code(400);
         die("Permintaan tidak valid.");
     }
 
     if ($id > 0) {
-        if (!MODE_PREVIEW) {
-            $stmt = mysqli_prepare($conn, "DELETE FROM items WHERE id = ?");
-            mysqli_stmt_bind_param($stmt, "i", $id);
-            mysqli_stmt_execute($stmt);
-            mysqli_stmt_close($stmt);
+        // Hapus data permintaan terkait lebih dulu jika ada (mencegah error foreign key)
+        if (kolom_tabel_ada($conn, 'permintaan', 'id_barang')) {
+            jalankan($conn, "DELETE FROM permintaan WHERE id_barang = ?", "i", $id);
+        } elseif (kolom_tabel_ada($conn, 'permintaan', 'id_item')) {
+            jalankan($conn, "DELETE FROM permintaan WHERE id_item = ?", "i", $id);
         }
+
+        jalankan($conn, "DELETE FROM items WHERE id = ?", "i", $id);
+
         header("Location: " . url_daftar($filter, $halaman_ini, ['ok' => 'hapus']));
         exit;
     }
 }
 
-/* ---------- Ambil data donasi ---------- */
-if (MODE_PREVIEW) {
-    $semua = data_contoh_donasi();
-    if ($filter !== 'semua') {
-        $semua = array_values(array_filter($semua, function ($d) use ($filter) {
-            return $d['status'] === $filter;
-        }));
-    }
-    $total = count($semua);
+/* ---------- Deteksi kolom tabel items & users ---------- */
+$punya_kategori_id = kolom_tabel_ada($conn, 'items', 'kategori_id');
+$punya_kategori    = kolom_tabel_ada($conn, 'items', 'kategori');
+$punya_status      = kolom_tabel_ada($conn, 'items', 'status');
+$punya_lokasi_item = kolom_tabel_ada($conn, 'items', 'lokasi');
+$punya_lokasi_user = kolom_tabel_ada($conn, 'users', 'lokasi');
+$punya_alamat_user = kolom_tabel_ada($conn, 'users', 'alamat');
 
-    $total_halaman = max(1, (int) ceil($total / PER_HALAMAN));
-    $halaman_ini   = min($halaman_ini, $total_halaman);
-    $offset        = ($halaman_ini - 1) * PER_HALAMAN;
-
-    $donasi = array_slice($semua, $offset, PER_HALAMAN);
+// Ekspresi kategori
+if ($punya_kategori_id && $punya_kategori) {
+    $select_kategori = "COALESCE(k.nama, i.kategori, '-')";
+    $join_kategori   = "LEFT JOIN kategori k ON k.id = i.kategori_id";
+} elseif ($punya_kategori_id) {
+    $select_kategori = "COALESCE(k.nama, '-')";
+    $join_kategori   = "LEFT JOIN kategori k ON k.id = i.kategori_id";
+} elseif ($punya_kategori) {
+    $select_kategori = "COALESCE(i.kategori, '-')";
+    $join_kategori   = "";
 } else {
-    $where = "1=1";
-    $types = '';
-    $param = [];
-    if ($filter !== 'semua') {
-        $where .= " AND COALESCE(i.status, 'tersedia') = ?";
-        $types .= 's';
-        $param[] = $filter;
-    }
-
-    $total = (int) ambil_satu($conn, "SELECT COUNT(*) AS n FROM items i WHERE $where", $types, ...$param)['n'];
-
-    $total_halaman = max(1, (int) ceil($total / PER_HALAMAN));
-    $halaman_ini   = min($halaman_ini, $total_halaman);
-    $offset        = ($halaman_ini - 1) * PER_HALAMAN;
-    $batas         = PER_HALAMAN;
-
-    // Sesuaikan nama kolom dengan tabel items milik Anda bila berbeda
-    $donasi = ambil_semua(
-        $conn,
-        "SELECT i.id, i.nama_barang AS nama, i.kategori,
-                COALESCE(i.lokasi, u.lokasi) AS lokasi,
-                i.created_at,
-                COALESCE(i.status, 'tersedia') AS status,
-                u.nama AS donatur, u.email AS donatur_email
-         FROM items i
-         LEFT JOIN users u ON u.id = i.user_id
-         WHERE $where
-         ORDER BY i.created_at DESC, i.id DESC
-         LIMIT ? OFFSET ?",
-        $types . 'ii', ...array_merge($param, [$batas, $offset])
-    );
+    $select_kategori = "'-'";
+    $join_kategori   = "";
 }
+
+// Ekspresi lokasi
+$kandidat_lokasi = [];
+if ($punya_lokasi_item) $kandidat_lokasi[] = "NULLIF(i.lokasi, '')";
+if ($punya_lokasi_user) $kandidat_lokasi[] = "NULLIF(u.lokasi, '')";
+if ($punya_alamat_user) $kandidat_lokasi[] = "NULLIF(u.alamat, '')";
+$select_lokasi = !empty($kandidat_lokasi)
+    ? "COALESCE(" . implode(', ', $kandidat_lokasi) . ", '-')"
+    : "'-'";
+
+// Ekspresi status
+$select_status = $punya_status ? "LOWER(COALESCE(i.status, 'tersedia'))" : "'tersedia'";
+
+/* ---------- Ambil data donasi ---------- */
+$where = "1=1";
+$types = '';
+$param = [];
+if ($filter !== 'semua' && $punya_status) {
+    $where .= " AND LOWER(COALESCE(i.status, 'tersedia')) = ?";
+    $types .= 's';
+    $param[] = $filter;
+} elseif ($filter === 'habis' && !$punya_status) {
+    $where .= " AND 1=0";
+}
+
+$total = (int) ambil_satu($conn, "SELECT COUNT(*) AS n FROM items i WHERE $where", $types, ...$param)['n'];
+
+$total_halaman = max(1, (int) ceil($total / PER_HALAMAN));
+$halaman_ini   = min($halaman_ini, $total_halaman);
+$offset        = ($halaman_ini - 1) * PER_HALAMAN;
+$batas         = PER_HALAMAN;
+
+$donasi = ambil_semua(
+    $conn,
+    "SELECT i.id,
+            i.nama_barang AS nama,
+            {$select_kategori} AS kategori,
+            {$select_lokasi} AS lokasi,
+            i.created_at,
+            {$select_status} AS status,
+            u.nama AS donatur,
+            u.email AS donatur_email
+     FROM items i
+     LEFT JOIN users u ON u.id = i.user_id
+     {$join_kategori}
+     WHERE $where
+     ORDER BY i.created_at DESC, i.id DESC
+     LIMIT ? OFFSET ?",
+    $types . 'ii', ...array_merge($param, [$batas, $offset])
+);
 
 /* ---------- Tampilan ---------- */
 $pil = [
@@ -105,7 +132,7 @@ layout_awal('Kelola Donasi', 'donasi');
 
             <?php if ($ok === 'hapus'): ?>
                 <div class="mt-5 bg-green-50 text-green-700 text-sm rounded-xl px-4 py-3">
-                    Data donasi berhasil dihapus.<?= MODE_PREVIEW ? ' (mode preview, perubahan tidak disimpan)' : ''; ?>
+                    Data donasi berhasil dihapus.
                 </div>
             <?php endif; ?>
 
@@ -141,7 +168,7 @@ layout_awal('Kelola Donasi', 'donasi');
                         <?php endif; ?>
 
                         <?php foreach ($donasi as $d):
-                            $habis             = ($d['status'] === 'habis');
+                            $habis             = (strtolower((string) $d['status']) === 'habis');
                             $sedang_konfirmasi = ($konfirmasi_id === (int) $d['id']);
                         ?>
                             <tr id="d<?= (int) $d['id']; ?>" class="border-t border-slate-100">
