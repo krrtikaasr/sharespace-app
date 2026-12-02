@@ -102,9 +102,18 @@ try {
     }
 
     foreach ($rows as $r) {
-        $fotoPath = (!empty($r['foto']) && file_exists(__DIR__ . '/uploads/' . basename($r['foto'])))
-            ? 'uploads/' . basename($r['foto'])
-            : 'assets/roti-gandum.png';
+        $rawFoto = trim((string) ($r['foto'] ?? ''));
+        if ($rawFoto !== '' && preg_match('#^https?://#i', $rawFoto)) {
+            $fotoPath = $rawFoto;
+        } elseif ($rawFoto !== '' && file_exists(__DIR__ . '/' . ltrim($rawFoto, '/'))) {
+            $fotoPath = ltrim($rawFoto, '/');
+        } elseif ($rawFoto !== '' && file_exists(__DIR__ . '/uploads/' . basename($rawFoto))) {
+            $fotoPath = 'uploads/' . basename($rawFoto);
+        } elseif ($rawFoto !== '' && file_exists(__DIR__ . '/assets/uploads/' . basename($rawFoto))) {
+            $fotoPath = 'assets/uploads/' . basename($rawFoto);
+        } else {
+            $fotoPath = 'assets/roti-gandum.png';
+        }
 
         $items[] = [
             'id'        => (int) $r['id'],
@@ -172,7 +181,7 @@ try {
                     <?= e($initials) ?>
                 </a>
 
-                <a href="logout.php" class="hidden sm:inline-flex px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors">
+                <a href="keluar.php" class="hidden sm:inline-flex px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors">
                     Keluar
                 </a>
             </div>
@@ -259,44 +268,44 @@ try {
         <?php else: ?>
             <section class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
                 <?php foreach ($items as $item): ?>
-                    <article class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden flex flex-col hover:shadow-md transition-shadow">
-                        <div class="relative aspect-[4/3] bg-slate-100 overflow-hidden">
-                            <a href="ajukan-permintaan.php?id=<?= (int) $item['id'] ?>">
+                    <article class="group bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden flex flex-col hover:shadow-md hover:-translate-y-0.5 transition-all">
+                        <a href="detail-barang.php?id=<?= (int) $item['id'] ?>&from=jelajahi" class="flex-1 flex flex-col">
+                            <div class="relative aspect-[4/3] bg-slate-100 overflow-hidden">
                                 <img 
                                     src="<?= e($item['image']) ?>" 
                                     alt="<?= e($item['title']) ?>" 
-                                    class="w-full h-full object-cover"
+                                    class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                 >
-                            </a>
-                        </div>
-
-                        <a href="ajukan-permintaan.php?id=<?= (int) $item['id'] ?>" class="p-3.5 flex-1 flex flex-col justify-between">
-                            <div>
-                                <h2 class="text-[14px] font-bold text-slate-900 line-clamp-1">
-                                    <?= e($item['title']) ?>
-                                </h2>
-                                <p class="text-[11px] text-slate-500 mt-0.5">
-                                    <?= e($item['category']) ?> · <?= (int) $item['qty'] ?> unit
-                                </p>
-
-                                <div class="flex items-center gap-1 text-[11px] text-slate-500 mt-2">
-                                    <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.686-6-10a6 6 0 1112 0c0 4.314-6 10-6 10z"/>
-                                        <circle cx="12" cy="11" r="2"/>
-                                    </svg>
-                                    <span class="truncate"><?= e($item['location']) ?></span>
-                                </div>
-
-                                <p class="text-[11px] text-slate-500 mt-0.5 truncate">
-                                    <?= e($item['condition']) ?>
-                                </p>
                             </div>
 
-                            <div class="mt-3">
-                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-600">
-                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                    <?= e($item['status']) ?>
-                                </span>
+                            <div class="p-3.5 flex-1 flex flex-col justify-between">
+                                <div>
+                                    <h2 class="text-[14px] font-bold text-slate-900 line-clamp-1 group-hover:text-[#2554E8] transition-colors">
+                                        <?= e($item['title']) ?>
+                                    </h2>
+                                    <p class="text-[11px] text-slate-500 mt-0.5">
+                                        <?= e($item['category']) ?> · <?= (int) $item['qty'] ?> unit
+                                    </p>
+
+                                    <div class="flex items-center gap-1 text-[11px] text-slate-500 mt-2">
+                                        <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.686-6-10a6 6 0 1112 0c0 4.314-6 10-6 10z"/>
+                                            <circle cx="12" cy="11" r="2"/>
+                                        </svg>
+                                        <span class="truncate"><?= e($item['location']) ?></span>
+                                    </div>
+
+                                    <p class="text-[11px] text-slate-500 mt-0.5 truncate">
+                                        <?= e($item['condition']) ?>
+                                    </p>
+                                </div>
+
+                                <div class="mt-3">
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-600">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                        <?= e($item['status']) ?>
+                                    </span>
+                                </div>
                             </div>
                         </a>
                     </article>
