@@ -8,7 +8,7 @@
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/auth.php';
 
-$userId       = $_SESSION['user_id'] ?? null;
+$userId       = current_user_id();
 $judulHalaman = $judulHalaman ?? 'Status & Riwayat';
 $subjudul     = $subjudul ?? 'Pantau donasi dan permintaan barangmu';
 $kembaliHref  = $kembaliHref ?? null;
@@ -16,7 +16,7 @@ $navAktif     = $navAktif ?? 'aktivitas';
 $BASE         = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/') . '/';
 
 if (($wajibLogin ?? true) && !$userId) {
-    header('Location: login.php');
+    header('Location: masuk.php');
     exit;
 }
 

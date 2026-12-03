@@ -1,82 +1,151 @@
 <?php
-session_start();
 require_once __DIR__ . '/config/pdo.php';
 require_once __DIR__ . '/includes/helpers.php';
 require_once __DIR__ . '/includes/auth.php';
 
 $userId   = current_user_id();
-$donasiId = (int)($_GET['id'] ?? $_POST['donasi_id'] ?? 0);
+$donasiId = (int) ($_GET['id'] ?? $_POST['donasi_id'] ?? 0);
 
-/* ---------- Proses Tolak / Terima (dipanggil lewat fetch) ---------- */
+// Pastikan variabel koneksi PDO tersedia ($pdo atau $db)
+$pdoConn = ($pdo ?? null) instanceof PDO ? $pdo : (($db ?? null) instanceof PDO ? $db : null);
+
+/* ---------- Proses Tolak / Terima (dipanggil lewat fetch POST) ---------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     header('Content-Type: application/json');
     $aksi      = $_POST['aksi'] ?? '';
-    $requestId = (int)($_POST['request_id'] ?? 0);
+    $requestId = (int) ($_POST['request_id'] ?? 0);
+    $sumber    = $_POST['sumber'] ?? 'permintaan';
     $ok        = false;
 
     $tokenOk = hash_equals($_SESSION['csrf'] ?? '', $_POST['csrf'] ?? '');
-    if ($pdo && $userId && $tokenOk && in_array($aksi, ['tolak', 'terima'], true)) {
+    if ($pdoConn && $userId && $tokenOk && in_array($aksi, ['tolak', 'terima'], true)) {
         try {
-            $pdo->beginTransaction();
+            $pdoConn->beginTransaction();
 
-            // Pastikan donasi milik pengguna dan permintaan masih menunggu
-            $stmt = $pdo->prepare('SELECT id, nama_barang FROM donations WHERE id = ? AND user_id = ?');
+            $stmt = $pdoConn->prepare('SELECT id, nama_barang FROM items WHERE id = ? AND user_id = ?');
             $stmt->execute([$donasiId, $userId]);
-            $don = $stmt->fetch();
+            $don = $stmt->fetch(PDO::FETCH_ASSOC);
 
-            $stmt = $pdo->prepare("SELECT requester_id FROM requests WHERE id = ? AND donation_id = ? AND status = 'menunggu' FOR UPDATE");
-            $stmt->execute([$requestId, $donasiId]);
-            $req = $stmt->fetch();
+            if (!$don) {
+                $stmt = $pdoConn->prepare('SELECT id, nama_barang FROM donations WHERE id = ? AND user_id = ?');
+                $stmt->execute([$donasiId, $userId]);
+                $don = $stmt->fetch(PDO::FETCH_ASSOC);
+            }
 
-            if ($don && $req) {
-                $statusBaru = $aksi === 'tolak' ? 'ditolak' : 'diterima';
-                $pdo->prepare('UPDATE requests SET status = ? WHERE id = ?')->execute([$statusBaru, $requestId]);
+            if ($don) {
+                $requesterId = 0;
 
-                if ($aksi === 'terima') {
-                    $pdo->prepare("UPDATE donations SET status = 'atur_jadwal' WHERE id = ?")->execute([$donasiId]);
+                if ($sumber === 'requests') {
+                    $stmt = $pdoConn->prepare("SELECT requester_id FROM requests WHERE id = ? AND donation_id = ? FOR UPDATE");
+                    $stmt->execute([$requestId, $donasiId]);
+                    $requesterId = (int) $stmt->fetchColumn();
+
+                    if ($requesterId > 0) {
+                        $statusReq = $aksi === 'tolak' ? 'ditolak' : 'diterima';
+                        $pdoConn->prepare('UPDATE requests SET status = ? WHERE id = ?')->execute([$statusReq, $requestId]);
+                    }
+                } else {
+                    $stmt = $pdoConn->prepare("SELECT id_penerima FROM permintaan WHERE id_permintaan = ? AND id_barang = ? FOR UPDATE");
+                    $stmt->execute([$requestId, $donasiId]);
+                    $requesterId = (int) $stmt->fetchColumn();
                 }
-                tambah_notifikasi($pdo, (int)$req['requester_id'],
-                    'Permintaan ' . $don['nama_barang'] . ($aksi === 'terima' ? ' diterima' : ' ditolak'),
-                    null, 'status-donasi.php');
-                $pdo->commit();
-                $ok = true;
+
+                if ($requesterId > 0) {
+                    // Perbarui tabel utama (permintaan & items)
+                    $statusPermintaan = $aksi === 'tolak' ? 'Ditolak' : 'Disetujui';
+                    $pdoConn->prepare("UPDATE permintaan SET status_verifikasi = ? WHERE id_barang = ? AND id_penerima = ?")
+                            ->execute([$statusPermintaan, $donasiId, $requesterId]);
+
+                    // Sinkronkan juga ke tabel requests jika ada
+                    $statusReq = $aksi === 'tolak' ? 'ditolak' : 'diterima';
+                    $pdoConn->prepare("UPDATE requests SET status = ? WHERE donation_id = ? AND requester_id = ?")
+                            ->execute([$statusReq, $donasiId, $requesterId]);
+
+                    if ($aksi === 'terima') {
+                        $pdoConn->prepare("UPDATE donations SET status = 'atur_jadwal' WHERE id = ?")->execute([$donasiId]);
+                        $pdoConn->prepare("UPDATE items SET status = 'habis' WHERE id = ?")->execute([$donasiId]);
+                    }
+
+                    tambah_notifikasi(
+                        $pdoConn,
+                        $requesterId,
+                        'Permintaan ' . $don['nama_barang'] . ($aksi === 'terima' ? ' disetujui!' : ' ditolak'),
+                        $aksi === 'terima' ? 'Pemilik menyetujui permintaanmu. Silakan lanjutkan pengambilan.' : 'Permintaanmu belum dapat disetujui.',
+                        'status-donasi.php?tab=permintaan'
+                    );
+
+                    $pdoConn->commit();
+                    $ok = true;
+                } else {
+                    $pdoConn->rollBack();
+                }
             } else {
-                $pdo->rollBack();
+                $pdoConn->rollBack();
             }
         } catch (Throwable $ex) {
-            if ($pdo->inTransaction()) $pdo->rollBack();
+            if ($pdoConn->inTransaction()) $pdoConn->rollBack();
             error_log($ex->getMessage());
         }
     }
 
     echo json_encode([
         'ok'       => $ok,
-        'redirect' => $aksi === 'terima' ? 'atur-jadwal.php?id=' . $donasiId : 'status-donasi.php',
+        'redirect' => 'status-donasi.php?tab=donasi',
     ]);
     exit;
 }
 
 /* ---------- Data tampilan ---------- */
-$donasi = null; $pemohon = []; $dbError = null;
-if ($pdo && $userId && $donasiId) {
-    try {
-        $stmt = $pdo->prepare('SELECT id, nama_barang, jumlah, foto, status, created_at FROM donations WHERE id = ? AND user_id = ?');
-        $stmt->execute([$donasiId, $userId]);
-        $donasi = $stmt->fetch() ?: null;
+$donasi        = null;
+$pemohon       = [];
+$daftarSamping = [];
+$dbError       = null;
 
-        if ($donasi) {
-            $stmt = $pdo->prepare(
-                "SELECT r.id, r.pesan, r.jarak_km, u.id AS id_user, u.nama
-                   FROM requests r JOIN users u ON u.id = r.requester_id
-                  WHERE r.donation_id = ? AND r.status = 'menunggu' ORDER BY r.created_at ASC"
-            );
-            $stmt->execute([$donasiId]);
-            $pemohon = $stmt->fetchAll();
+if ($pdoConn && $userId) {
+    try {
+        $stList = $pdoConn->prepare('SELECT id, nama_barang, jumlah, foto, status, created_at FROM items WHERE user_id = ? ORDER BY created_at DESC, id DESC');
+        $stList->execute([$userId]);
+        $daftarSamping = $stList->fetchAll(PDO::FETCH_ASSOC);
+
+        if ($donasiId > 0) {
+            $stmt = $pdoConn->prepare('SELECT id, nama_barang, jumlah, foto, status, created_at FROM items WHERE id = ? AND user_id = ? LIMIT 1');
+            $stmt->execute([$donasiId, $userId]);
+            $donasi = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+
+            if (!$donasi) {
+                $stmt = $pdoConn->prepare('SELECT id, nama_barang, jumlah, foto, status, created_at FROM donations WHERE id = ? AND user_id = ? LIMIT 1');
+                $stmt->execute([$donasiId, $userId]);
+                $donasi = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            }
+
+            if ($donasi) {
+                $stmt = $pdoConn->prepare(
+                    "SELECT p.id_permintaan AS id, p.catatan AS pesan, u.id AS id_user, u.nama, 'permintaan' AS sumber
+                       FROM permintaan p
+                       JOIN users u ON u.id = p.id_penerima
+                      WHERE p.id_barang = ? AND LOWER(p.status_verifikasi) IN ('pending', 'menunggu')
+                      ORDER BY p.tanggal_pengajuan ASC"
+                );
+                $stmt->execute([$donasiId]);
+                $pemohon = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+                if (empty($pemohon)) {
+                    $stmt = $pdoConn->prepare(
+                        "SELECT r.id, r.pesan, u.id AS id_user, u.nama, 'requests' AS sumber
+                           FROM requests r
+                           JOIN users u ON u.id = r.requester_id
+                          WHERE r.donation_id = ? AND r.status = 'menunggu'
+                          ORDER BY r.created_at ASC"
+                    );
+                    $stmt->execute([$donasiId]);
+                    $pemohon = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                }
+            }
         }
-    } catch (Throwable $ex) { $dbError = $ex->getMessage(); }
+    } catch (Throwable $ex) {
+        $dbError = $ex->getMessage();
+    }
 }
-$daftarSamping = ambil_donasi_user($pdo, $userId);
-$idAktif = $donasiId;
 
 $judulHalaman = 'Status & Riwayat';
 $subjudul     = 'Aktivitas  ›  Donasi Saya  ›  ' . ($donasi['nama_barang'] ?? 'Detail');
@@ -85,7 +154,6 @@ $navAktif     = 'aktivitas';
 include __DIR__ . '/includes/header.php';
 ?>
 
-<!-- Notifikasi pop up penolakan (warna sama dengan tombol Tolak) -->
 <div id="toast" role="alert" class="fixed top-4 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md z-50 bg-[#FECACA] text-[#B91C1C] rounded-2xl px-4 py-3 shadow-lg flex items-center gap-2.5 text-xs lg:text-sm font-semibold -translate-y-24 opacity-0 transition-all duration-300 pointer-events-none">
     <?= icon('x', 'w-4 h-4 shrink-0') ?><span>Anda menolak permintaan ini!</span>
 </div>
@@ -95,102 +163,154 @@ include __DIR__ . '/includes/header.php';
 <?php endif; ?>
 
 <div class="lg:flex lg:gap-8 lg:items-start">
-    <?php include __DIR__ . '/includes/daftar_samping.php'; ?>
 
+    <!-- Daftar Donasi Samping (Desktop) -->
+    <?php if (!empty($daftarSamping)): ?>
+        <aside class="hidden lg:block w-[320px] shrink-0 space-y-3">
+            <div class="flex items-center justify-between px-1">
+                <h3 class="text-sm font-bold text-slate-800">Donasi Saya</h3>
+                <a href="status-donasi.php?tab=donasi" class="text-xs font-semibold text-[#2554E8] hover:underline">Lihat semua</a>
+            </div>
+            <div class="space-y-2.5">
+                <?php foreach ($daftarSamping as $item):
+                    $aktif = ((int) $item['id'] === $donasiId);
+                ?>
+                    <a href="status-verifikasi.php?id=<?= (int) $item['id'] ?>"
+                       class="flex items-center gap-3 p-3 rounded-2xl border transition-all <?= $aktif ? 'bg-white border-[#2554E8] ring-1 ring-[#2554E8] shadow-xs' : 'bg-white border-slate-200 hover:border-slate-300' ?>">
+                        <?= foto_atau_placeholder($item['foto'], $item['nama_barang'], 'w-12 h-12 rounded-xl shrink-0') ?>
+                        <div class="min-w-0 flex-1">
+                            <p class="text-xs font-bold text-slate-900 truncate"><?= e($item['nama_barang']) ?></p>
+                            <p class="text-[11px] text-slate-400 mt-0.5"><?= (int) $item['jumlah'] ?> unit</p>
+                            <div class="mt-1"><?= badge_status($item['status']) ?></div>
+                        </div>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+        </aside>
+    <?php endif; ?>
+
+    <!-- Konten Utama Verifikasi Pemohon -->
     <section class="flex-1 min-w-0">
         <?php if (!$donasi): ?>
-            <p class="text-xs text-slate-400 text-center py-16">Data donasi tidak ditemukan.</p>
+            <div class="bg-white border border-slate-200 rounded-3xl p-8 text-center">
+                <p class="text-sm font-bold text-slate-800">Data donasi tidak ditemukan.</p>
+                <p class="text-xs text-slate-500 mt-1">Barang ini bukan milik akunmu atau sudah dihapus.</p>
+                <a href="status-donasi.php?tab=donasi" class="inline-block mt-4 px-4 py-2 rounded-xl bg-[#2554E8] text-white text-xs font-semibold hover:bg-blue-700 transition">
+                    Kembali ke Donasi Saya
+                </a>
+            </div>
         <?php else: ?>
-            <div class="bg-white border border-slate-300 lg:border-slate-200 rounded-[20px] lg:rounded-3xl overflow-hidden">
-                <div class="p-3 lg:p-7 flex items-center gap-3.5 lg:gap-5 border-b border-slate-200">
-                    <?= foto_atau_placeholder($donasi['foto'], $donasi['nama_barang'], 'w-[62px] h-[62px] lg:w-24 lg:h-24 rounded-xl lg:rounded-2xl shrink-0') ?>
+            <div class="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-2xs">
+                <div class="p-4 lg:p-7 flex items-center gap-4 lg:gap-5 border-b border-slate-100">
+                    <?= foto_atau_placeholder($donasi['foto'], $donasi['nama_barang'], 'w-16 h-16 lg:w-24 lg:h-24 rounded-2xl shrink-0') ?>
                     <div class="min-w-0">
-                        <h2 class="font-bold text-sm lg:text-2xl lg:font-extrabold truncate"><?= e($donasi['nama_barang']) ?></h2>
-                        <p class="text-[11px] lg:text-sm text-slate-400 lg:text-slate-500 mt-0.5 lg:mt-1"><?= (int)$donasi['jumlah'] ?> unit • <?= e(waktu_relatif($donasi['created_at'])) ?></p>
-                        <div class="mt-1.5 lg:mt-2.5"><?= badge_status($donasi['status']) ?></div>
+                        <h2 class="font-bold text-base lg:text-2xl lg:font-extrabold text-slate-900 truncate"><?= e($donasi['nama_barang']) ?></h2>
+                        <p class="text-xs lg:text-sm text-slate-500 mt-0.5 lg:mt-1"><?= (int) $donasi['jumlah'] ?> unit • <?= e(waktu_relatif($donasi['created_at'])) ?></p>
+                        <div class="mt-2"><?= badge_status($donasi['status']) ?></div>
                     </div>
                 </div>
 
-                <div class="p-3.5 lg:p-7">
-                    <div class="flex items-center justify-between mb-3 lg:mb-5">
-                        <h3 class="font-semibold lg:font-bold text-xs lg:text-lg">Verifikasi Pemohon</h3>
-                        <span class="hidden lg:inline-flex px-3 py-1 rounded-full bg-slate-100 text-xs font-semibold text-slate-500"><?= count($pemohon) ?> permintaan</span>
+                <div class="p-4 lg:p-7">
+                    <div class="flex items-center justify-between mb-4 lg:mb-5">
+                        <h3 class="font-bold text-sm lg:text-lg text-slate-900">Verifikasi Pemohon</h3>
+                        <span class="inline-flex px-3 py-1 rounded-full bg-slate-100 text-xs font-semibold text-slate-600"><?= count($pemohon) ?> permintaan</span>
                     </div>
 
                     <?php if (!$pemohon): ?>
-                        <p class="text-[11px] lg:text-sm text-slate-400 text-center py-6">Belum ada permintaan menunggu untuk barang ini.</p>
+                        <div class="rounded-2xl bg-slate-50 border border-slate-100 py-10 px-4 text-center">
+                            <p class="text-xs lg:text-sm font-medium text-slate-500">Belum ada permintaan menunggu untuk barang ini.</p>
+                        </div>
                     <?php endif; ?>
 
                     <?php foreach ($pemohon as $pm): ?>
-                        <div class="request-item mb-5" data-request-id="<?= (int)$pm['id'] ?>">
-                            <div class="border border-slate-400 lg:border-slate-300 lg:bg-slate-50 rounded-2xl lg:rounded-[20px] p-3 lg:p-6">
-                                <div class="flex gap-3 lg:gap-4 items-start">
+                        <div class="request-item mb-5 last:mb-0" data-request-id="<?= (int) $pm['id'] ?>" data-sumber="<?= e($pm['sumber']) ?>">
+                            <div class="border border-slate-200 bg-slate-50/70 rounded-2xl p-4 lg:p-5">
+                                <div class="flex gap-3.5 items-start">
                                     <div class="relative shrink-0">
-                                        <span class="w-11 h-11 lg:w-16 lg:h-16 rounded-full flex items-center justify-center text-sm lg:text-lg font-bold <?= warna_avatar((int)$pm['id_user']) ?>"><?= e(inisial($pm['nama'])) ?></span>
-                                        <span class="absolute -bottom-0.5 -right-0.5 w-4 h-4 lg:w-[22px] lg:h-[22px] rounded-full bg-[#2563EB] text-white flex items-center justify-center ring-2 ring-white"><?= icon('check', 'w-2.5 h-2.5 lg:w-3 lg:h-3') ?></span>
+                                        <span class="w-12 h-12 lg:w-14 lg:h-14 rounded-full flex items-center justify-center text-sm lg:text-base font-bold <?= warna_avatar((int) $pm['id_user']) ?>">
+                                            <?= e(inisial($pm['nama'])) ?>
+                                        </span>
+                                        <span class="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#2563EB] text-white flex items-center justify-center ring-2 ring-white">
+                                            <?= icon('check', 'w-3 h-3') ?>
+                                        </span>
                                     </div>
                                     <div class="min-w-0 flex-1">
                                         <div class="flex items-center justify-between gap-2">
-                                            <p class="font-bold text-xs lg:text-lg"><?= e($pm['nama']) ?></p>
-                                            <span class="hidden lg:inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#D1FAE5] text-[#059669] text-xs font-semibold"><?= icon('check-circle', 'w-3.5 h-3.5') ?>Terverifikasi</span>
+                                            <p class="font-bold text-sm lg:text-base text-slate-900"><?= e($pm['nama']) ?></p>
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#D1FAE5] text-[#059669] text-[11px] font-semibold">
+                                                <?= icon('check-circle', 'w-3.5 h-3.5') ?> Terverifikasi
+                                            </span>
                                         </div>
-                                        <?php if ($pm['jarak_km'] !== null): ?>
-                                            <p class="text-[11px] lg:text-[13px] text-slate-500 flex items-center gap-1 mt-0.5 lg:mt-1"><?= icon('map-pin', 'w-3 h-3 lg:w-4 lg:h-4') ?><?= e(format_jarak($pm['jarak_km'])) ?> dari kamu</p>
-                                        <?php endif; ?>
-                                        <?php if ($pm['pesan']): ?>
-                                            <p class="text-[11px] lg:text-sm text-slate-700 mt-1.5 lg:mt-3 lg:bg-white lg:border lg:border-slate-200 lg:rounded-2xl lg:px-4 lg:py-3 leading-snug"><?= e($pm['pesan']) ?></p>
+                                        <?php if (!empty($pm['pesan'])): ?>
+                                            <p class="text-xs lg:text-sm text-slate-700 mt-2.5 bg-white border border-slate-200/80 rounded-xl px-3.5 py-2.5 leading-relaxed">
+                                                <?= e($pm['pesan']) ?>
+                                            </p>
                                         <?php endif; ?>
                                     </div>
                                 </div>
-                            </div>
 
-                            <div class="flex gap-3 lg:gap-6 mt-4 lg:mt-5 px-1 lg:px-0">
-                                <button type="button" data-aksi="tolak" class="aksi-btn flex-1 flex items-center justify-center gap-2 py-2.5 lg:py-3.5 rounded-lg lg:rounded-2xl bg-[#FECACA] text-[#B91C1C] text-sm lg:text-base font-medium lg:font-semibold hover:bg-[#FCA5A5] active:scale-95 transition disabled:opacity-60">
-                                    <?= icon('x', 'w-4 h-4 lg:w-5 lg:h-5') ?> Tolak
-                                </button>
-                                <button type="button" data-aksi="terima" class="aksi-btn flex-1 flex items-center justify-center gap-2 py-2.5 lg:py-3.5 rounded-lg lg:rounded-2xl bg-[#059669] text-white text-sm lg:text-base font-medium lg:font-semibold hover:bg-[#047857] active:scale-95 transition disabled:opacity-60">
-                                    <?= icon('check', 'w-4 h-4 lg:w-5 lg:h-5') ?> Terima
-                                </button>
+                                <div class="flex gap-3 mt-4 pt-3 border-t border-slate-200/70">
+                                    <button type="button" data-aksi="tolak" class="aksi-btn flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#FECACA] text-[#B91C1C] text-xs lg:text-sm font-semibold hover:bg-[#FCA5A5] active:scale-95 transition disabled:opacity-60">
+                                        <?= icon('x', 'w-4 h-4') ?> Tolak
+                                    </button>
+                                    <button type="button" data-aksi="terima" class="aksi-btn flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#059669] text-white text-xs lg:text-sm font-semibold hover:bg-[#047857] active:scale-95 transition disabled:opacity-60">
+                                        <?= icon('check', 'w-4 h-4') ?> Terima
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     <?php endforeach; ?>
-
-                    <div class="border-t border-slate-300 lg:border-slate-200 pt-3 lg:pt-5 mt-1 text-center">
-                        <a href="atur-jadwal.php?id=<?= (int)$donasi['id'] ?>" class="inline-flex items-center gap-2 text-xs lg:text-sm font-medium lg:font-semibold text-[#2563EB] hover:underline">
-                            <span class="hidden lg:inline"><?= icon('calendar', 'w-[18px] h-[18px]') ?></span>Atur Jadwal Jemput
-                        </a>
-                    </div>
                 </div>
             </div>
         <?php endif; ?>
-        <div class="lg:hidden mt-5"><?php include __DIR__ . '/includes/banner.php'; ?></div>
     </section>
 </div>
 
-<?php
-$skripHalaman = '<script>
+    </main>
+</div>
+
+<script>
 (function () {
-    var donasiId = ' . (int)$donasiId . ';
-    var csrf = ' . json_encode(csrf_token()) . ';
+    var donasiId = <?= (int) $donasiId ?>;
+    var csrf = <?= json_encode(csrf_token()) ?>;
     var toast = document.getElementById("toast");
+
     document.querySelectorAll(".aksi-btn").forEach(function (btn) {
         btn.addEventListener("click", function () {
             var item = btn.closest(".request-item");
             var aksi = btn.dataset.aksi;
             item.querySelectorAll(".aksi-btn").forEach(function (b) { b.disabled = true; });
-            var data = new URLSearchParams({ aksi: aksi, donasi_id: donasiId, request_id: item.dataset.requestId, csrf: csrf });
+
+            var data = new URLSearchParams({
+                aksi: aksi,
+                donasi_id: donasiId,
+                request_id: item.dataset.requestId,
+                sumber: item.dataset.sumber,
+                csrf: csrf
+            });
+
             fetch("status-verifikasi.php", { method: "POST", body: data })
                 .then(function (r) { return r.json(); })
                 .then(function (h) {
-                    if (!h.ok) { alert("Aksi gagal. Muat ulang halaman lalu coba lagi."); item.querySelectorAll(".aksi-btn").forEach(function (b) { b.disabled = false; }); return; }
+                    if (!h.ok) {
+                        alert("Aksi gagal. Muat ulang halaman lalu coba lagi.");
+                        item.querySelectorAll(".aksi-btn").forEach(function (b) { b.disabled = false; });
+                        return;
+                    }
                     if (aksi === "tolak") {
                         toast.classList.remove("-translate-y-24", "opacity-0");
-                        setTimeout(function () { location.href = h.redirect; }, 1600);
-                    } else { location.href = h.redirect; }
+                        setTimeout(function () { location.href = h.redirect; }, 1400);
+                    } else {
+                        location.href = h.redirect;
+                    }
                 })
-                .catch(function () { alert("Koneksi bermasalah. Coba lagi."); item.querySelectorAll(".aksi-btn").forEach(function (b) { b.disabled = false; }); });
+                .catch(function () {
+                    alert("Koneksi bermasalah. Coba lagi.");
+                    item.querySelectorAll(".aksi-btn").forEach(function (b) { b.disabled = false; });
+                });
         });
     });
 })();
-</script>';
-include __DIR__ . '/includes/footer.php';
+</script>
+</body>
+</html>

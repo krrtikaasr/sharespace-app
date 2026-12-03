@@ -7,7 +7,7 @@
 
 $host    = "localhost";
 $user    = "root";
-$pass    = "";
+$pass    = "pejuangDatabase1!"; // Sesuaikan dengan password MySQL/Laragon/XAMPP kalian (biasanya "" atau "password")
 $db_name = "sharespace_db";
 
 // ==========================================

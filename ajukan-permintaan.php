@@ -1,4 +1,5 @@
 <?php
+date_default_timezone_set('Asia/Makassar');
 require_once __DIR__ . '/includes/auth.php';
 wajib_login();
 
@@ -10,78 +11,26 @@ if (!function_exists('e')) {
 
 if (!function_exists('current_user_id')) {
     function current_user_id() {
-        return (int) ($_SESSION['user']['id'] ?? $_SESSION['user_id'] ?? 0);
+        return (int) ($_SESSION['user']['id'] ?? $_SESSION['user_id'] ?? $_SESSION['id_user'] ?? 0);
     }
-}
-
-function tgl_panjang($timestamp) {
-    $bulan = [
-        1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
-        5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
-        9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'
-    ];
-    return date('j', $timestamp) . ' ' . $bulan[(int) date('n', $timestamp)] . ' ' . date('Y', $timestamp);
-}
-
-function nama_hari($timestamp) {
-    $hari = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-    return $hari[(int) date('w', $timestamp)];
-}
-
-function buat_inisial($nama) {
-    $kata = preg_split('/\s+/', trim((string) $nama));
-    if (count($kata) > 1) {
-        return strtoupper(substr($kata[0], 0, 1) . substr(end($kata), 0, 1));
-    }
-    return strtoupper(substr($kata[0] ?? 'U', 0, 2));
-}
-
-function resolve_foto_barang($rawFoto) {
-    $rawFoto = trim((string) $rawFoto);
-    if ($rawFoto !== '' && preg_match('#^https?://#i', $rawFoto)) {
-        return $rawFoto;
-    }
-    if ($rawFoto !== '' && file_exists(__DIR__ . '/' . ltrim($rawFoto, '/'))) {
-        return ltrim($rawFoto, '/');
-    }
-    if ($rawFoto !== '' && file_exists(__DIR__ . '/uploads/' . basename($rawFoto))) {
-        return 'uploads/' . basename($rawFoto);
-    }
-    if ($rawFoto !== '' && file_exists(__DIR__ . '/assets/uploads/' . basename($rawFoto))) {
-        return 'assets/uploads/' . basename($rawFoto);
-    }
-    return 'assets/roti-gandum.png';
 }
 
 $userId   = current_user_id();
 $username = $_SESSION['user']['nama'] ?? $_SESSION['nama'] ?? 'Pengguna';
-$initials = buat_inisial($username);
+$userWa   = $_SESSION['user']['no_hp'] ?? $_SESSION['user']['telepon'] ?? '';
 
-$itemId        = isset($_GET['id']) ? (int) $_GET['id'] : 0;
-$tampil_sukses = isset($_GET['berhasil']) && $_GET['berhasil'] === '1';
+$kata     = preg_split('/\s+/', trim($username));
+$initials = count($kata) > 1
+    ? strtoupper(substr($kata[0], 0, 1) . substr(end($kata), 0, 1))
+    : strtoupper(substr($kata[0] ?? 'U', 0, 2));
 
-// Tentukan halaman kembali (beranda.php jika berasal dari beranda, selain itu jelajahi.php)
-$referer     = (string) ($_SERVER['HTTP_REFERER'] ?? '');
-$kembaliUrl  = (strpos($referer, 'beranda.php') !== false) ? 'beranda.php' : 'jelajahi.php';
-$kembaliText = ($kembaliUrl === 'beranda.php') ? 'Kembali ke Beranda' : 'Kembali ke Jelajahi';
-
-/* ---------- Pilihan tanggal (7 hari ke depan) & waktu ---------- */
-$opsi_tanggal = [];
-for ($i = 0; $i < 7; $i++) {
-    $ts = strtotime("+$i day");
-    if ($i === 0) {
-        $label = 'Hari ini, ' . tgl_panjang($ts);
-    } elseif ($i === 1) {
-        $label = 'Besok, ' . tgl_panjang($ts);
-    } else {
-        $label = nama_hari($ts) . ', ' . tgl_panjang($ts);
-    }
-    $opsi_tanggal[date('Y-m-d', $ts)] = $label;
+$itemId = (int) ($_GET['id'] ?? $_POST['item_id'] ?? 0);
+if ($itemId <= 0) {
+    header('Location: jelajahi.php');
+    exit;
 }
 
-$opsi_waktu = ['09.00–12.00', '13.00–16.00', '16.00–18.00', '18.00–20.00'];
-
-/* ---------- Helper cek tabel & kolom database ---------- */
+// Helper: cek apakah tabel ada
 $tableExists = function ($table) use (&$db, &$conn) {
     if (isset($db) && $db instanceof PDO) {
         $stmt = $db->prepare("SHOW TABLES LIKE :tbl");
@@ -98,348 +47,359 @@ $tableExists = function ($table) use (&$db, &$conn) {
     return false;
 };
 
-$getColumnsInfo = function ($table) use (&$db, &$conn) {
-    $info = [];
+// Helper: ambil daftar kolom tabel
+$getColumns = function ($table) use (&$db, &$conn) {
+    $cols = [];
     if (isset($db) && $db instanceof PDO) {
         $stmt = $db->query("SHOW COLUMNS FROM `{$table}`");
         if ($stmt) {
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
-                $info[$r['Field']] = $r;
+                $cols[] = $r['Field'];
             }
         }
     } elseif (isset($conn) && $conn instanceof mysqli) {
         $res = mysqli_query($conn, "SHOW COLUMNS FROM `{$table}`");
         if ($res) {
             while ($r = mysqli_fetch_assoc($res)) {
-                $info[$r['Field']] = $r;
+                $cols[] = $r['Field'];
             }
             mysqli_free_result($res);
         }
     }
-    return $info;
+    return $cols;
 };
 
-/* ---------- Ambil data pemohon (user login) & data barang ---------- */
-$pemohon = [
-    'nama'  => $username,
-    'no_hp' => (string) ($_SESSION['user']['no_hp'] ?? $_SESSION['user']['telepon'] ?? ''),
-];
+// Helper: pilih nilai status yang valid sesuai ENUM kolom
+$resolveEnumValue = function ($table, $column, array $candidates, $fallbackDefault) use (&$db, &$conn) {
+    $colInfo = null;
+    if (isset($db) && $db instanceof PDO) {
+        $stmt = $db->query("SHOW COLUMNS FROM `{$table}` LIKE '{$column}'");
+        $colInfo = $stmt ? $stmt->fetch(PDO::FETCH_ASSOC) : null;
+    } elseif (isset($conn) && $conn instanceof mysqli) {
+        $res = mysqli_query($conn, "SHOW COLUMNS FROM `{$table}` LIKE '{$column}'");
+        $colInfo = $res ? mysqli_fetch_assoc($res) : null;
+        if ($res) mysqli_free_result($res);
+    }
 
-$barang      = null;
-$sudahAjukan = false;
-$dbError     = null;
+    if (!$colInfo || empty($colInfo['Type'])) {
+        return $fallbackDefault;
+    }
+
+    $type = (string) $colInfo['Type'];
+    if (stripos($type, 'enum(') !== 0) {
+        return $candidates[0] ?? $fallbackDefault;
+    }
+
+    preg_match_all("/'([^']+)'/", $type, $matches);
+    $allowed = $matches[1] ?? [];
+    if (empty($allowed)) {
+        return $fallbackDefault;
+    }
+
+    foreach ($candidates as $cand) {
+        foreach ($allowed as $opt) {
+            if (strcasecmp($cand, $opt) === 0) {
+                return $opt;
+            }
+        }
+    }
+
+    return $colInfo['Default'] ?? $allowed[0];
+};
+
+// Ambil data barang + pemilik
+$item        = null;
+$unreadNotif = 0;
+$errors      = [];
 
 try {
-    // 1. Ambil profil pemohon terbaru dari tabel users
-    if ($userId > 0 && $tableExists('users')) {
-        $userCols = array_keys($getColumnsInfo('users'));
-        $hpCol    = in_array('no_hp', $userCols, true) ? 'no_hp' : (in_array('telepon', $userCols, true) ? 'telepon' : null);
-        $selUser  = $hpCol ? "nama, {$hpCol} AS hp" : "nama";
+    if (isset($db) && $db instanceof PDO) {
+        $stN = $db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND dibaca = 0");
+        $stN->execute([$userId]);
+        $unreadNotif = (int) $stN->fetchColumn();
 
-        if (isset($db) && $db instanceof PDO) {
-            $stU = $db->prepare("SELECT {$selUser} FROM users WHERE id = :id LIMIT 1");
-            $stU->execute([':id' => $userId]);
+        if ($userWa === '') {
+            $stU = $db->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
+            $stU->execute([$userId]);
             if ($rowU = $stU->fetch(PDO::FETCH_ASSOC)) {
-                $pemohon['nama'] = $rowU['nama'] ?: $pemohon['nama'];
-                if ($hpCol && !empty($rowU['hp'])) {
-                    $pemohon['no_hp'] = (string) $rowU['hp'];
-                }
-            }
-        } elseif (isset($conn) && $conn instanceof mysqli) {
-            $stU = mysqli_prepare($conn, "SELECT {$selUser} FROM users WHERE id = ? LIMIT 1");
-            mysqli_stmt_bind_param($stU, "i", $userId);
-            mysqli_stmt_execute($stU);
-            $resU = mysqli_stmt_get_result($stU);
-            if ($rowU = mysqli_fetch_assoc($resU)) {
-                $pemohon['nama'] = $rowU['nama'] ?: $pemohon['nama'];
-                if ($hpCol && !empty($rowU['hp'])) {
-                    $pemohon['no_hp'] = (string) $rowU['hp'];
-                }
-            }
-            mysqli_stmt_close($stU);
-        }
-    }
-
-    // 2. Ambil detail barang dari tabel items (atau fallback donations)
-    if ($itemId > 0) {
-        $targetItemTable = $tableExists('items') ? 'items' : ($tableExists('donations') ? 'donations' : null);
-
-        if ($targetItemTable !== null) {
-            $sqlBarang = "
-                SELECT b.id, b.user_id, b.nama_barang, b.kategori, b.jumlah, b.lokasi,
-                       b.kondisi, b.deskripsi, b.foto, b.status, u.nama AS nama_pemberi
-                FROM `{$targetItemTable}` b
-                LEFT JOIN users u ON u.id = b.user_id
-                WHERE b.id = :id
-                LIMIT 1
-            ";
-
-            if (isset($db) && $db instanceof PDO) {
-                $stB = $db->prepare($sqlBarang);
-                $stB->execute([':id' => $itemId]);
-                $barang = $stB->fetch(PDO::FETCH_ASSOC) ?: null;
-            } elseif (isset($conn) && $conn instanceof mysqli) {
-                $sqlMysqli = str_replace(':id', '?', $sqlBarang);
-                $stB = mysqli_prepare($conn, $sqlMysqli);
-                mysqli_stmt_bind_param($stB, "i", $itemId);
-                mysqli_stmt_execute($stB);
-                $resB = mysqli_stmt_get_result($stB);
-                $barang = mysqli_fetch_assoc($resB) ?: null;
-                mysqli_stmt_close($stB);
+                $userWa = (string) ($rowU['no_hp'] ?? $rowU['telepon'] ?? '');
             }
         }
 
-        // 3. Cek apakah user sudah pernah mengajukan permintaan untuk barang ini
-        if ($barang && $userId > 0) {
-            if ($tableExists('permintaan')) {
-                $pCols  = array_keys($getColumnsInfo('permintaan'));
-                $fkItem = in_array('id_barang', $pCols, true) ? 'id_barang' : (in_array('id_item', $pCols, true) ? 'id_item' : null);
-                $fkUser = in_array('id_penerima', $pCols, true) ? 'id_penerima' : (in_array('user_id', $pCols, true) ? 'user_id' : null);
+        $stmt = $db->prepare("
+            SELECT i.*, u.nama AS nama_pemilik
+            FROM items i
+            LEFT JOIN users u ON i.user_id = u.id
+            WHERE i.id = ?
+            LIMIT 1
+        ");
+        $stmt->execute([$itemId]);
+        $item = $stmt->fetch(PDO::FETCH_ASSOC);
 
-                if ($fkItem && $fkUser) {
-                    if (isset($db) && $db instanceof PDO) {
-                        $stCek = $db->prepare("SELECT COUNT(*) FROM permintaan WHERE `{$fkItem}` = :bid AND `{$fkUser}` = :uid");
-                        $stCek->execute([':bid' => $itemId, ':uid' => $userId]);
-                        $sudahAjukan = ((int) $stCek->fetchColumn()) > 0;
-                    } elseif (isset($conn) && $conn instanceof mysqli) {
-                        $stCek = mysqli_prepare($conn, "SELECT COUNT(*) AS n FROM permintaan WHERE `{$fkItem}` = ? AND `{$fkUser}` = ?");
-                        mysqli_stmt_bind_param($stCek, "ii", $itemId, $userId);
-                        mysqli_stmt_execute($stCek);
-                        $resCek = mysqli_stmt_get_result($stCek);
-                        $rowCek = mysqli_fetch_assoc($resCek);
-                        $sudahAjukan = ((int) ($rowCek['n'] ?? 0)) > 0;
-                        mysqli_stmt_close($stCek);
-                    }
-                }
-            } elseif ($tableExists('requests')) {
-                if (isset($db) && $db instanceof PDO) {
-                    $stCek = $db->prepare("SELECT COUNT(*) FROM requests WHERE donation_id = :bid AND requester_id = :uid");
-                    $stCek->execute([':bid' => $itemId, ':uid' => $userId]);
-                    $sudahAjukan = ((int) $stCek->fetchColumn()) > 0;
-                } elseif (isset($conn) && $conn instanceof mysqli) {
-                    $stCek = mysqli_prepare($conn, "SELECT COUNT(*) AS n FROM requests WHERE donation_id = ? AND requester_id = ?");
-                    mysqli_stmt_bind_param($stCek, "ii", $itemId, $userId);
-                    mysqli_stmt_execute($stCek);
-                    $resCek = mysqli_stmt_get_result($stCek);
-                    $rowCek = mysqli_fetch_assoc($resCek);
-                    $sudahAjukan = ((int) ($rowCek['n'] ?? 0)) > 0;
-                    mysqli_stmt_close($stCek);
-                }
-            }
+    } elseif (isset($conn) && $conn instanceof mysqli) {
+        $stN = $conn->prepare("SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND dibaca = 0");
+        if ($stN) {
+            $stN->bind_param("i", $userId);
+            $stN->execute();
+            $unreadNotif = (int) ($stN->get_result()->fetch_assoc()['cnt'] ?? 0);
+            $stN->close();
         }
+
+        if ($userWa === '') {
+            $stU = $conn->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
+            $stU->bind_param("i", $userId);
+            $stU->execute();
+            if ($rowU = $stU->get_result()->fetch_assoc()) {
+                $userWa = (string) ($rowU['no_hp'] ?? $rowU['telepon'] ?? '');
+            }
+            $stU->close();
+        }
+
+        $stmt = $conn->prepare("
+            SELECT i.*, u.nama AS nama_pemilik
+            FROM items i
+            LEFT JOIN users u ON i.user_id = u.id
+            WHERE i.id = ?
+            LIMIT 1
+        ");
+        $stmt->bind_param("i", $itemId);
+        $stmt->execute();
+        $item = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
     }
 } catch (Throwable $ex) {
-    $dbError = $ex->getMessage();
+    $errors[] = 'Gagal memuat detail barang: ' . $ex->getMessage();
 }
 
-$isOwner = $barang && ((int) ($barang['user_id'] ?? 0) === $userId);
+if (!$item) {
+    header('Location: jelajahi.php');
+    exit;
+}
 
-/* ---------- Proses Form Submit ke Database ---------- */
-$errors = [];
-$input  = [
-    'nama'    => $pemohon['nama'],
-    'no_hp'   => $pemohon['no_hp'],
-    'tanggal' => array_key_first($opsi_tanggal),
-    'waktu'   => $opsi_waktu[1],
-    'pesan'   => '',
-];
+$isOwner = ((int) ($item['user_id'] ?? 0) === $userId);
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajukan'])) {
-    $input['nama']    = trim((string) ($_POST['nama'] ?? ''));
-    $input['no_hp']   = trim((string) ($_POST['no_hp'] ?? ''));
-    $input['tanggal'] = (string) ($_POST['tanggal'] ?? '');
-    $input['waktu']   = (string) ($_POST['waktu'] ?? '');
-    $input['pesan']   = trim((string) ($_POST['pesan'] ?? ''));
+// Proses form pengajuan permintaan
+$tanggalInput = $_POST['tanggal_ambil'] ?? date('Y-m-d');
+$jamInput     = $_POST['jam_ambil'] ?? '19:30';
+$waInput      = $_POST['no_wa'] ?? $userWa;
+$pesanInput   = $_POST['pesan'] ?? '';
 
-    if (!$barang) {
-        $errors[] = 'Data barang tidak ditemukan.';
-    } elseif ($isOwner) {
-        $errors[] = 'Kamu tidak dapat mengajukan permintaan pada barang milikmu sendiri.';
-    } elseif ($sudahAjukan) {
-        $errors[] = 'Kamu sudah mengajukan permintaan untuk barang ini sebelumnya.';
-    }
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $tanggalInput = trim((string) ($_POST['tanggal_ambil'] ?? ''));
+    $jamInput     = trim((string) ($_POST['jam_ambil'] ?? ''));
+    $waInput      = trim((string) ($_POST['no_wa'] ?? ''));
+    $pesanInput   = trim((string) ($_POST['pesan'] ?? ''));
 
-    if ($input['nama'] === '') {
-        $errors[] = 'Nama lengkap wajib diisi.';
+    if ($isOwner) {
+        $errors[] = 'Kamu tidak dapat mengajukan permintaan untuk barang milikmu sendiri.';
     }
-    if (!preg_match('/^\+?[0-9\s\-]{9,20}$/', $input['no_hp'])) {
-        $errors[] = 'Nomor WhatsApp tidak valid (minimal 9 digit angka).';
+    if ($waInput === '') {
+        $errors[] = 'Nomor WhatsApp wajib diisi.';
     }
-    if (!isset($opsi_tanggal[$input['tanggal']])) {
-        $errors[] = 'Tanggal pengambilan tidak valid.';
+    if ($tanggalInput === '') {
+        $errors[] = 'Tanggal pengambilan wajib dipilih.';
     }
-    if (!in_array($input['waktu'], $opsi_waktu, true)) {
-        $errors[] = 'Pilih waktu pengambilan.';
-    }
-    if (empty($_POST['setuju'])) {
-        $errors[] = 'Kamu perlu menyetujui pernyataan kehadiran.';
+    if ($jamInput === '') {
+        $errors[] = 'Jam pengambilan wajib diisi.';
     }
 
     if (empty($errors)) {
         try {
-            $labelJadwal    = $opsi_tanggal[$input['tanggal']] . ' (' . $input['waktu'] . ')';
-            $catatanLengkap = "Jadwal ambil: {$labelJadwal} | WA: {$input['no_hp']}";
-            if ($input['pesan'] !== '') {
-                $catatanLengkap .= " | Pesan: {$input['pesan']}";
+            $bulanId = [
+                1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+                5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+                9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'
+            ];
+            $tsTgl   = strtotime($tanggalInput);
+            $tglTeks = $tsTgl
+                ? date('j', $tsTgl) . ' ' . ($bulanId[(int) date('n', $tsTgl)] ?? date('M', $tsTgl)) . ' ' . date('Y', $tsTgl)
+                : $tanggalInput;
+
+            $catatanLengkap = "Jadwal ambil: {$tglTeks} pukul {$jamInput} WITA | WA: {$waInput}";
+            if ($pesanInput !== '') {
+                $catatanLengkap .= " | Pesan: {$pesanInput}";
             }
 
-            // Buat tabel permintaan otomatis jika belum ada sama sekali
-            if (!$tableExists('permintaan') && !$tableExists('requests')) {
-                $ddl = "
-                    CREATE TABLE IF NOT EXISTS permintaan (
-                        id_permintaan INT AUTO_INCREMENT PRIMARY KEY,
-                        id_barang INT NOT NULL,
-                        id_penerima INT NOT NULL,
-                        status_verifikasi ENUM('Pending','Disetujui','Ditolak') NOT NULL DEFAULT 'Pending',
-                        tanggal_pengajuan DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                        catatan TEXT NULL
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-                ";
-                if (isset($db) && $db instanceof PDO) {
-                    $db->exec($ddl);
-                } elseif (isset($conn) && $conn instanceof mysqli) {
-                    mysqli_query($conn, $ddl);
-                }
-            }
+            $statusPermintaanVal = $resolveEnumValue('permintaan', 'status_verifikasi', ['Pending', 'Menunggu', 'pending', 'menunggu'], 'Pending');
+            $statusItemVal       = $resolveEnumValue('items', 'status', ['dipesan', 'menunggu', 'pending', 'tersedia'], 'tersedia');
 
-            // Simpan ke tabel permintaan (utama) atau requests (cadangan)
-            if ($tableExists('permintaan')) {
-                $pInfo  = $getColumnsInfo('permintaan');
-                $pCols  = array_keys($pInfo);
-                $fkItem = in_array('id_barang', $pCols, true) ? 'id_barang' : 'id_item';
-                $fkUser = in_array('id_penerima', $pCols, true) ? 'id_penerima' : 'user_id';
-                $stCol  = in_array('status_verifikasi', $pCols, true) ? 'status_verifikasi' : 'status';
-                $dtCol  = in_array('tanggal_pengajuan', $pCols, true) ? 'tanggal_pengajuan' : 'created_at';
-                $msgCol = in_array('catatan', $pCols, true) ? 'catatan' : (in_array('pesan', $pCols, true) ? 'pesan' : null);
+            if (isset($db) && $db instanceof PDO) {
+                $db->beginTransaction();
 
-                // Tentukan nilai status awal yang valid sesuai tipe ENUM / Default di database
-                $statusAwal = 'Pending';
-                $colMeta    = $pInfo[$stCol] ?? [];
-                if (!empty($colMeta['Default'])) {
-                    $statusAwal = $colMeta['Default'];
-                } elseif (!empty($colMeta['Type']) && preg_match("/^enum\((.*)\)$/i", $colMeta['Type'], $m)) {
-                    $enumOpts = array_map(function ($v) {
-                        return trim($v, " '\"");
-                    }, explode(',', $m[1]));
-                    if (in_array('Pending', $enumOpts, true)) {
-                        $statusAwal = 'Pending';
-                    } elseif (in_array('Menunggu', $enumOpts, true)) {
-                        $statusAwal = 'Menunggu';
-                    } elseif (!empty($enumOpts[0])) {
-                        $statusAwal = $enumOpts[0];
+                // 1. Simpan ke tabel permintaan
+                $insP = $db->prepare("
+                    INSERT INTO permintaan (id_barang, id_penerima, status_verifikasi, tanggal_pengajuan, catatan)
+                    VALUES (?, ?, ?, NOW(), ?)
+                ");
+                $insP->execute([$itemId, $userId, $statusPermintaanVal, $catatanLengkap]);
+
+                // 2. Pastikan baris induk di tabel donations ada sebelum insert ke requests (hindari Foreign Key Error 1452)
+                if ($tableExists('donations') && $tableExists('requests')) {
+                    $chkD = $db->prepare("SELECT id FROM donations WHERE id = ? LIMIT 1");
+                    $chkD->execute([$itemId]);
+                    if (!$chkD->fetchColumn()) {
+                        $donCols      = $getColumns('donations');
+                        $donStatusVal = $resolveEnumValue('donations', 'status', ['tersedia', 'menunggu', 'atur_jadwal'], 'tersedia');
+
+                        $insertCols = ['id'];
+                        $insertVals = [$itemId];
+                        $mapData    = [
+                            'user_id'     => (int) ($item['user_id'] ?? $userId),
+                            'nama_barang' => (string) ($item['nama_barang'] ?? 'Barang'),
+                            'kategori'    => (string) ($item['kategori'] ?? 'Lainnya'),
+                            'jumlah'      => (int) ($item['jumlah'] ?? 1),
+                            'kondisi'     => (string) ($item['kondisi'] ?? 'Bagus'),
+                            'deskripsi'   => (string) ($item['deskripsi'] ?? ''),
+                            'lokasi'      => (string) ($item['lokasi'] ?? ''),
+                            'foto'        => (string) ($item['foto'] ?? ''),
+                            'status'      => $donStatusVal,
+                        ];
+
+                        foreach ($mapData as $col => $val) {
+                            if (in_array($col, $donCols, true)) {
+                                $insertCols[] = $col;
+                                $insertVals[] = $val;
+                            }
+                        }
+
+                        $placeholders = implode(', ', array_fill(0, count($insertCols), '?'));
+                        $sqlDon = "INSERT INTO donations (" . implode(', ', $insertCols) . ") VALUES ({$placeholders})";
+                        $db->prepare($sqlDon)->execute($insertVals);
                     }
+
+                    $statusReqVal = $resolveEnumValue('requests', 'status', ['menunggu', 'pending'], 'menunggu');
+                    $insR = $db->prepare("
+                        INSERT INTO requests (donation_id, requester_id, pesan, status, created_at)
+                        VALUES (?, ?, ?, ?, NOW())
+                    ");
+                    $insR->execute([$itemId, $userId, $catatanLengkap, $statusReqVal]);
                 }
 
-                $insCols   = [$fkItem, $fkUser, $stCol, $dtCol];
-                $insVals   = [$itemId, $userId, $statusAwal];
-                $insTypes  = 'iis';
-                $placeHold = ['?', '?', '?', 'NOW()'];
+                // 3. Perbarui status items
+                $db->prepare("UPDATE items SET status = ? WHERE id = ?")->execute([$statusItemVal, $itemId]);
 
-                if ($msgCol !== null) {
-                    $insCols[]   = $msgCol;
-                    $insVals[]   = $catatanLengkap;
-                    $insTypes   .= 's';
-                    $placeHold[] = '?';
-                }
-                if (in_array('no_hp', $pCols, true)) {
-                    $insCols[]   = 'no_hp';
-                    $insVals[]   = $input['no_hp'];
-                    $insTypes   .= 's';
-                    $placeHold[] = '?';
-                }
-                if (in_array('tanggal_pengambilan', $pCols, true)) {
-                    $insCols[]   = 'tanggal_pengambilan';
-                    $insVals[]   = $input['tanggal'];
-                    $insTypes   .= 's';
-                    $placeHold[] = '?';
-                }
-                if (in_array('waktu_pengambilan', $pCols, true)) {
-                    $insCols[]   = 'waktu_pengambilan';
-                    $insVals[]   = $input['waktu'];
-                    $insTypes   .= 's';
-                    $placeHold[] = '?';
+                // 4. Kirim notifikasi ke pemilik barang
+                $ownerId = (int) ($item['user_id'] ?? 0);
+                if ($ownerId > 0 && $tableExists('notifications')) {
+                    $judulN = 'Permintaan baru untuk ' . $item['nama_barang'];
+                    $deskN  = $username . ' mengajukan permintaan pengambilan barangmu.';
+                    $linkN  = 'status-verifikasi.php?id=' . $itemId;
+                    $db->prepare("INSERT INTO notifications (user_id, judul, deskripsi, link, dibaca, created_at) VALUES (?, ?, ?, ?, 0, NOW())")
+                       ->execute([$ownerId, $judulN, $deskN, $linkN]);
                 }
 
-                $sqlIns = "INSERT INTO permintaan (`" . implode('`, `', $insCols) . "`) VALUES (" . implode(', ', $placeHold) . ")";
+                $db->commit();
 
-                if (isset($db) && $db instanceof PDO) {
-                    $stIns = $db->prepare($sqlIns);
-                    $stIns->execute($insVals);
-                } elseif (isset($conn) && $conn instanceof mysqli) {
-                    $stIns = mysqli_prepare($conn, $sqlIns);
-                    mysqli_stmt_bind_param($stIns, $insTypes, ...$insVals);
-                    mysqli_stmt_execute($stIns);
-                    mysqli_stmt_close($stIns);
-                }
-            } elseif ($tableExists('requests')) {
-                $sqlReq = "INSERT INTO requests (donation_id, requester_id, pesan, status, created_at) VALUES (?, ?, ?, 'menunggu', NOW())";
-                if (isset($db) && $db instanceof PDO) {
-                    $stIns = $db->prepare($sqlReq);
-                    $stIns->execute([$itemId, $userId, $catatanLengkap]);
-                } elseif (isset($conn) && $conn instanceof mysqli) {
-                    $stIns = mysqli_prepare($conn, $sqlReq);
-                    mysqli_stmt_bind_param($stIns, "iis", $itemId, $userId, $catatanLengkap);
-                    mysqli_stmt_execute($stIns);
-                    mysqli_stmt_close($stIns);
-                }
-            }
+            } elseif (isset($conn) && $conn instanceof mysqli) {
+                mysqli_begin_transaction($conn);
 
-            // Simpan nomor WhatsApp ke profil users jika belum terisi
-            if ($tableExists('users')) {
-                $userCols = array_keys($getColumnsInfo('users'));
-                $hpCol    = in_array('no_hp', $userCols, true) ? 'no_hp' : (in_array('telepon', $userCols, true) ? 'telepon' : null);
-                if ($hpCol !== null && $input['no_hp'] !== '') {
-                    $sqlUpdHp = "UPDATE users SET `{$hpCol}` = ? WHERE id = ? AND (`{$hpCol}` IS NULL OR `{$hpCol}` = '')";
-                    if (isset($db) && $db instanceof PDO) {
-                        $db->prepare($sqlUpdHp)->execute([$input['no_hp'], $userId]);
-                    } elseif (isset($conn) && $conn instanceof mysqli) {
-                        $stHp = mysqli_prepare($conn, $sqlUpdHp);
-                        mysqli_stmt_bind_param($stHp, "si", $input['no_hp'], $userId);
-                        mysqli_stmt_execute($stHp);
-                        mysqli_stmt_close($stHp);
+                $insP = mysqli_prepare($conn, "
+                    INSERT INTO permintaan (id_barang, id_penerima, status_verifikasi, tanggal_pengajuan, catatan)
+                    VALUES (?, ?, ?, NOW(), ?)
+                ");
+                mysqli_stmt_bind_param($insP, "iiss", $itemId, $userId, $statusPermintaanVal, $catatanLengkap);
+                mysqli_stmt_execute($insP);
+                mysqli_stmt_close($insP);
+
+                if ($tableExists('donations') && $tableExists('requests')) {
+                    $chkD = mysqli_prepare($conn, "SELECT id FROM donations WHERE id = ? LIMIT 1");
+                    mysqli_stmt_bind_param($chkD, "i", $itemId);
+                    mysqli_stmt_execute($chkD);
+                    $existsDon = (bool) mysqli_stmt_get_result($chkD)->fetch_assoc();
+                    mysqli_stmt_close($chkD);
+
+                    if (!$existsDon) {
+                        $donCols      = $getColumns('donations');
+                        $donStatusVal = $resolveEnumValue('donations', 'status', ['tersedia', 'menunggu', 'atur_jadwal'], 'tersedia');
+
+                        $insertCols = ['id'];
+                        $insertVals = [$itemId];
+                        $types      = 'i';
+                        $mapData    = [
+                            'user_id'     => [(int) ($item['user_id'] ?? $userId), 'i'],
+                            'nama_barang' => [(string) ($item['nama_barang'] ?? 'Barang'), 's'],
+                            'kategori'    => [(string) ($item['kategori'] ?? 'Lainnya'), 's'],
+                            'jumlah'      => [(int) ($item['jumlah'] ?? 1), 'i'],
+                            'kondisi'     => [(string) ($item['kondisi'] ?? 'Bagus'), 's'],
+                            'deskripsi'   => [(string) ($item['deskripsi'] ?? ''), 's'],
+                            'lokasi'      => [(string) ($item['lokasi'] ?? ''), 's'],
+                            'foto'        => [(string) ($item['foto'] ?? ''), 's'],
+                            'status'      => [$donStatusVal, 's'],
+                        ];
+
+                        foreach ($mapData as $col => [$val, $t]) {
+                            if (in_array($col, $donCols, true)) {
+                                $insertCols[] = $col;
+                                $insertVals[] = $val;
+                                $types       .= $t;
+                            }
+                        }
+
+                        $placeholders = implode(', ', array_fill(0, count($insertCols), '?'));
+                        $sqlDon = "INSERT INTO donations (" . implode(', ', $insertCols) . ") VALUES ({$placeholders})";
+                        $stDon  = mysqli_prepare($conn, $sqlDon);
+                        mysqli_stmt_bind_param($stDon, $types, ...$insertVals);
+                        mysqli_stmt_execute($stDon);
+                        mysqli_stmt_close($stDon);
                     }
-                    $_SESSION['user'][$hpCol] = $input['no_hp'];
+
+                    $statusReqVal = $resolveEnumValue('requests', 'status', ['menunggu', 'pending'], 'menunggu');
+                    $insR = mysqli_prepare($conn, "
+                        INSERT INTO requests (donation_id, requester_id, pesan, status, created_at)
+                        VALUES (?, ?, ?, ?, NOW())
+                    ");
+                    mysqli_stmt_bind_param($insR, "iiss", $itemId, $userId, $catatanLengkap, $statusReqVal);
+                    mysqli_stmt_execute($insR);
+                    mysqli_stmt_close($insR);
                 }
+
+                $updI = mysqli_prepare($conn, "UPDATE items SET status = ? WHERE id = ?");
+                mysqli_stmt_bind_param($updI, "si", $statusItemVal, $itemId);
+                mysqli_stmt_execute($updI);
+                mysqli_stmt_close($updI);
+
+                $ownerId = (int) ($item['user_id'] ?? 0);
+                if ($ownerId > 0 && $tableExists('notifications')) {
+                    $judulN = 'Permintaan baru untuk ' . $item['nama_barang'];
+                    $deskN  = $username . ' mengajukan permintaan pengambilan barangmu.';
+                    $linkN  = 'status-verifikasi.php?id=' . $itemId;
+                    $insN   = mysqli_prepare($conn, "INSERT INTO notifications (user_id, judul, deskripsi, link, dibaca, created_at) VALUES (?, ?, ?, ?, 0, NOW())");
+                    mysqli_stmt_bind_param($insN, "isss", $ownerId, $judulN, $deskN, $linkN);
+                    mysqli_stmt_execute($insN);
+                    mysqli_stmt_close($insN);
+                }
+
+                mysqli_commit($conn);
             }
 
-            // Kirim notifikasi ke pemberi barang jika tabel notifications tersedia
-            if ($tableExists('notifications') && !empty($barang['user_id'])) {
-                $ownerId    = (int) $barang['user_id'];
-                $judulNotif = 'Permintaan baru untuk ' . $barang['nama_barang'];
-                $deskNotif  = $input['nama'] . ' mengajukan pengambilan pada ' . $labelJadwal;
-                $sqlNotif   = "INSERT INTO notifications (user_id, judul, deskripsi, link, dibaca, created_at) VALUES (?, ?, ?, 'status-donasi.php?tab=donasi', 0, NOW())";
-
-                if (isset($db) && $db instanceof PDO) {
-                    $db->prepare($sqlNotif)->execute([$ownerId, $judulNotif, $deskNotif]);
-                } elseif (isset($conn) && $conn instanceof mysqli) {
-                    $stN = mysqli_prepare($conn, $sqlNotif);
-                    mysqli_stmt_bind_param($stN, "iss", $ownerId, $judulNotif, $deskNotif);
-                    mysqli_stmt_execute($stN);
-                    mysqli_stmt_close($stN);
-                }
-            }
-
-            header("Location: ajukan-permintaan.php?id=" . $itemId . "&berhasil=1");
+            header('Location: status-donasi.php?tab=permintaan');
             exit;
+
         } catch (Throwable $ex) {
+            if (isset($db) && $db instanceof PDO && $db->inTransaction()) {
+                $db->rollBack();
+            } elseif (isset($conn) && $conn instanceof mysqli) {
+                mysqli_rollback($conn);
+            }
             $errors[] = 'Gagal menyimpan permintaan ke database: ' . $ex->getMessage();
         }
     }
 }
 
-$fotoBarang  = $barang ? resolve_foto_barang($barang['foto'] ?? '') : 'assets/roti-gandum.png';
-$namaPemberi = trim((string) ($barang['nama_pemberi'] ?? ''));
-if ($namaPemberi === '') {
-    $namaPemberi = 'Pengguna ShareSpace';
-}
-$inisialPemberi = buat_inisial($namaPemberi);
+$pemilikNama = $item['nama_pemilik'] ?? 'Pengguna';
+$pemilikKata = preg_split('/\s+/', trim($pemilikNama));
+$pemilikInit = count($pemilikKata) > 1
+    ? strtoupper(substr($pemilikKata[0], 0, 1) . substr(end($pemilikKata), 0, 1))
+    : strtoupper(substr($pemilikKata[0] ?? 'U', 0, 2));
+
+$fotoPath = trim((string) ($item['foto'] ?? ''));
 ?>
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Ajukan Permintaan - ShareSpace</title>
+    <title>Ajukan Permintaan Barang - ShareSpace</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
@@ -451,28 +411,20 @@ $inisialPemberi = buat_inisial($namaPemberi);
 </head>
 <body class="min-h-screen text-slate-800">
 
-    <!-- Top Navigation Bar (Desktop & Mobile) -->
+    <!-- Top Navigation Bar -->
     <header class="sticky top-0 z-30 bg-white border-b border-slate-200/80">
         <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-            <div class="flex items-center gap-3 min-w-0">
-                <a href="<?= e($kembaliUrl) ?>" class="md:hidden w-9 h-9 rounded-xl border border-slate-200 bg-white flex items-center justify-center text-slate-700 hover:bg-slate-50 shrink-0" aria-label="Kembali">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 12H5m7 7-7-7 7-7"/>
+            <a href="beranda.php" class="flex items-center gap-2.5 shrink-0">
+                <div class="w-9 h-9 rounded-xl bg-[#2554E8] flex items-center justify-center shadow-xs">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" transform="translate(3.5, -1) scale(0.65)" />
+                        <path d="M2 14.5l3.5 3.5" />
+                        <path d="M4.5 17l3.5-3.5a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 0 2.8 0l3.7-3.7a1.8 1.8 0 0 1 2.5 2.5l-5.3 5.3a4 4 0 0 1-2.8 1.2H7.5" />
+                        <path d="M9.5 15.5h3" />
                     </svg>
-                </a>
-
-                <a href="beranda.php" class="flex items-center gap-2.5 shrink-0">
-                    <div class="w-9 h-9 rounded-xl bg-[#2554E8] flex items-center justify-center shadow-xs">
-                        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
-                            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" transform="translate(3.5, -1) scale(0.65)" />
-                            <path d="M2 14.5l3.5 3.5" />
-                            <path d="M4.5 17l3.5-3.5a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 0 2.8 0l3.7-3.7a1.8 1.8 0 0 1 2.5 2.5l-5.3 5.3a4 4 0 0 1-2.8 1.2H7.5" />
-                            <path d="M9.5 15.5h3" />
-                        </svg>
-                    </div>
-                    <span class="text-[19px] font-bold text-slate-900 tracking-tight">ShareSpace</span>
-                </a>
-            </div>
+                </div>
+                <span class="text-[19px] font-bold text-slate-900 tracking-tight">ShareSpace</span>
+            </a>
 
             <nav class="hidden md:flex items-center gap-1" aria-label="Navigasi utama">
                 <a href="beranda.php" class="px-3.5 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors">Beranda</a>
@@ -483,11 +435,13 @@ $inisialPemberi = buat_inisial($namaPemberi);
             </nav>
 
             <div class="flex items-center gap-2.5 shrink-0">
-                <a href="status-donasi.php" class="relative w-10 h-10 rounded-full border border-slate-200 bg-white flex items-center justify-center text-slate-700 hover:bg-slate-50 transition-colors" aria-label="Notifikasi">
+                <a href="notifikasi.php" class="relative w-10 h-10 rounded-full border border-slate-200 bg-white flex items-center justify-center text-slate-700 hover:bg-slate-50 transition-colors" aria-label="Notifikasi">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
                     </svg>
-                    <span class="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-[#2554E8] ring-2 ring-white"></span>
+                    <?php if ($unreadNotif > 0): ?>
+                        <span class="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-[#2554E8] ring-2 ring-white"></span>
+                    <?php endif; ?>
                 </a>
 
                 <a href="profil.php" class="w-10 h-10 rounded-full bg-[#EEF2FF] text-[#2554E8] text-xs font-bold flex items-center justify-center hover:bg-blue-100 transition-colors">
@@ -501,303 +455,163 @@ $inisialPemberi = buat_inisial($namaPemberi);
         </div>
     </header>
 
-<?php if ($tampil_sukses): ?>
-    <!-- ================= LAYAR SUKSES (RESPONSIVE) ================= -->
-    <main class="max-w-lg mx-auto px-4 sm:px-6 py-16 sm:py-24">
-        <div class="bg-white rounded-3xl border border-slate-200/80 shadow-2xs p-8 sm:p-10 text-center">
-            <div class="w-20 h-20 rounded-full bg-[#2554E8] mx-auto flex items-center justify-center shadow-sm">
-                <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
-                </svg>
-            </div>
-            <h1 class="mt-6 text-xl sm:text-2xl font-bold text-slate-900">Permintaan Berhasil Diajukan!</h1>
-            <p class="mt-2 text-xs sm:text-sm text-slate-500 leading-relaxed">
-                Pengajuanmu telah tersimpan dan diteruskan ke pemberi barang. Pantau status konfirmasinya di halaman Aktivitas.
-            </p>
-            <div class="mt-7 flex flex-col sm:flex-row items-center justify-center gap-3">
-                <a href="status-donasi.php?tab=permintaan" class="w-full sm:w-auto px-5 py-3 rounded-xl bg-[#2554E8] text-white text-xs sm:text-sm font-semibold hover:bg-blue-700 transition-colors">
-                    Lihat Permintaan Saya
-                </a>
-                <a href="jelajahi.php" class="w-full sm:w-auto px-5 py-3 rounded-xl border border-slate-200 text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 transition-colors">
-                    Jelajahi Barang Lain
-                </a>
-            </div>
-        </div>
-    </main>
-
-<?php else: ?>
-    <!-- ================= FORM AJUKAN PERMINTAAN (DESKTOP & MOBILE) ================= -->
-    <main class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-36 md:pb-14">
-
-        <!-- Tombol Kembali Desktop -->
-        <div class="mb-5 flex items-center justify-between gap-4">
-            <a href="<?= e($kembaliUrl) ?>" class="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-600 hover:text-[#2554E8] transition-colors">
-                <span class="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 12H5m7 7-7-7 7-7"/>
-                    </svg>
-                </span>
-                <?= e($kembaliText) ?>
-            </a>
-        </div>
+    <!-- Main Content -->
+    <main class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-14">
 
         <div class="mb-6">
-            <h1 class="text-2xl sm:text-[28px] font-bold text-slate-900 tracking-tight">Ajukan Permintaan Barang</h1>
-            <p class="text-xs sm:text-sm text-slate-500 mt-1">Lengkapi data kontak dan jadwal pengambilan langsung dengan pemberi barang.</p>
+            <a href="jelajahi.php" class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#2554E8] mb-2">
+                &larr; Kembali ke Jelajahi
+            </a>
+            <h1 class="text-2xl lg:text-3xl font-bold text-slate-900 tracking-tight">
+                Ajukan Permintaan Barang
+            </h1>
+            <p class="text-xs lg:text-sm text-slate-500 mt-1">
+                Lengkapi data kontak dan jadwal pengambilan langsung dengan pemberi barang.
+            </p>
         </div>
 
-        <?php if ($dbError !== null): ?>
-            <div class="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
-                Info database: <?= e($dbError) ?>
-            </div>
-        <?php endif; ?>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 
-        <?php if (!$barang): ?>
-            <div class="bg-white rounded-3xl border border-slate-200 p-10 text-center">
-                <p class="text-base font-bold text-slate-800">Barang tidak ditemukan.</p>
-                <p class="text-xs text-slate-500 mt-1">Barang yang kamu pilih mungkin sudah tidak tersedia.</p>
-                <a href="jelajahi.php" class="inline-block mt-5 px-5 py-2.5 rounded-xl bg-[#2554E8] text-white text-xs font-semibold hover:bg-blue-700 transition-colors">
-                    Kembali ke Jelajahi
-                </a>
-            </div>
-        <?php else: ?>
-            <form method="POST" id="formPermintaan" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-
-                <!-- KOLOM KIRI (DESKTOP): RINGKASAN BARANG -->
-                <aside class="lg:col-span-5 lg:sticky lg:top-24 space-y-4">
-                    <div class="bg-white rounded-3xl border border-slate-200/80 shadow-2xs overflow-hidden">
-                        <div class="aspect-[16/10] lg:aspect-[4/3] bg-slate-100 overflow-hidden">
-                            <img src="<?= e($fotoBarang) ?>" alt="<?= e($barang['nama_barang']) ?>" class="w-full h-full object-cover">
-                        </div>
-
-                        <div class="p-5">
-                            <div class="flex items-center justify-between gap-2 mb-2.5">
-                                <span class="text-xs font-semibold text-[#2554E8] bg-[#EEF2FF] px-3 py-1 rounded-full">
-                                    Gratis · <?= max(1, (int) ($barang['jumlah'] ?? 1)) ?> unit
-                                </span>
-                                <span class="text-xs font-medium text-slate-500">
-                                    <?= e($barang['kategori'] ?: 'Lainnya') ?>
-                                </span>
-                            </div>
-
-                            <h2 class="text-lg font-bold text-slate-900 leading-snug">
-                                <?= e($barang['nama_barang']) ?>
-                            </h2>
-                            <p class="text-xs text-slate-500 mt-1">
-                                Kondisi: <span class="font-medium text-slate-700"><?= e($barang['kondisi'] ?: 'Baik') ?></span>
-                            </p>
-
-                            <?php if (!empty($barang['deskripsi'])): ?>
-                                <p class="text-xs text-slate-600 mt-2.5 leading-relaxed">
-                                    <?= e($barang['deskripsi']) ?>
-                                </p>
-                            <?php endif; ?>
-
-                            <!-- Info Pemberi -->
-                            <div class="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
-                                <div class="flex items-center gap-2.5 min-w-0">
-                                    <span class="w-9 h-9 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center shrink-0">
-                                        <?= e($inisialPemberi) ?>
-                                    </span>
-                                    <div class="min-w-0">
-                                        <p class="text-[11px] text-slate-400">Pemberi barang</p>
-                                        <p class="text-xs font-semibold text-slate-800 truncate"><?= e($namaPemberi) ?></p>
-                                    </div>
-                                </div>
-                                <span class="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full shrink-0">
-                                    Terverifikasi
-                                </span>
-                            </div>
-
-                            <!-- Lokasi Pengambilan -->
-                            <div class="mt-4 rounded-2xl bg-slate-50 border border-slate-100 p-3.5 flex items-start gap-2.5">
-                                <svg class="w-4 h-4 text-[#2554E8] mt-0.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 22s7-7 7-12a7 7 0 00-14 0c0 5 7 12 7 12z"/>
-                                    <circle cx="12" cy="10" r="2.5"/>
-                                </svg>
-                                <div>
-                                    <p class="text-xs font-semibold text-slate-800"><?= e($barang['lokasi'] ?: 'Denpasar') ?></p>
-                                    <p class="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
-                                        Alamat lengkap tersedia setelah permintaan disetujui. Ambil langsung tanpa ongkir.
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
+            <!-- KOLOM KIRI: Ringkasan Barang -->
+            <div class="lg:col-span-5">
+                <section class="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
+                    <div class="w-full h-60 rounded-2xl bg-slate-100 overflow-hidden flex items-center justify-center">
+                        <?php if ($fotoPath !== '' && file_exists(__DIR__ . '/' . ltrim($fotoPath, '/'))): ?>
+                            <img src="<?= e($fotoPath) ?>" alt="<?= e($item['nama_barang']) ?>" class="w-full h-full object-cover">
+                        <?php else: ?>
+                            <span class="text-sm font-semibold text-slate-400">Foto Barang</span>
+                        <?php endif; ?>
                     </div>
 
-                    <!-- Banner Info -->
-                    <div class="bg-[#EEF2FF] border border-blue-100 rounded-2xl px-4 py-3.5 flex items-start gap-3">
-                        <svg class="w-4 h-4 text-[#2554E8] mt-0.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                            <rect x="3" y="8" width="18" height="4" rx="1"/>
-                            <path d="M12 8v13M19 12v7a2 2 0 01-2 2H7a2 2 0 01-2-2v-7M7.5 8a2.5 2.5 0 010-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 010 5"/>
-                        </svg>
-                        <div>
-                            <p class="text-xs font-semibold text-[#2554E8]">Berbagi, bukan berbelanja.</p>
-                            <p class="text-[11px] text-blue-700/80 mt-0.5">Barang ini 100% gratis. Tidak ada biaya atau pembayaran apa pun.</p>
-                        </div>
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="inline-flex items-center px-3 py-1 rounded-full bg-[#EEF2FF] text-[#2554E8] text-xs font-semibold">
+                            Gratis &bull; <?= (int) ($item['jumlah'] ?? 1) ?> unit
+                        </span>
+                        <span class="text-xs font-medium text-slate-500">
+                            <?= e($item['kategori'] ?? 'Lainnya') ?>
+                        </span>
                     </div>
-                </aside>
 
-                <!-- KOLOM KANAN (DESKTOP): FORM PENGAJUAN -->
-                <div class="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 shadow-2xs p-5 sm:p-7 space-y-6">
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-900"><?= e($item['nama_barang']) ?></h2>
+                        <?php if (!empty($item['kondisi'])): ?>
+                            <p class="text-xs text-slate-500 mt-1">Kondisi: <strong class="text-slate-700"><?= e($item['kondisi']) ?></strong></p>
+                        <?php endif; ?>
+                        <?php if (!empty($item['deskripsi'])): ?>
+                            <p class="text-xs text-slate-600 mt-2 leading-relaxed"><?= e($item['deskripsi']) ?></p>
+                        <?php endif; ?>
+                    </div>
 
+                    <div class="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-full bg-amber-100 text-amber-800 text-xs font-bold flex items-center justify-center">
+                                <?= e($pemilikInit) ?>
+                            </div>
+                            <div>
+                                <p class="text-[11px] text-slate-400">Pemberi barang</p>
+                                <p class="text-xs font-bold text-slate-900"><?= e($pemilikNama) ?></p>
+                            </div>
+                        </div>
+                        <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold">
+                            Terverifikasi
+                        </span>
+                    </div>
+                </section>
+            </div>
+
+            <!-- KOLOM KANAN: Form Permintaan -->
+            <div class="lg:col-span-7">
+                <section class="bg-white rounded-3xl border border-slate-200/80 p-6 lg:p-7 shadow-2xs">
                     <?php if (!empty($errors)): ?>
-                        <div class="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs text-rose-700 space-y-1">
+                        <div class="mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 space-y-1">
                             <?php foreach ($errors as $err): ?>
-                                <p>• <?= e($err) ?></p>
+                                <p>&bull; <?= e($err) ?></p>
                             <?php endforeach; ?>
                         </div>
                     <?php endif; ?>
 
-                    <?php if ($isOwner): ?>
-                        <div class="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-800">
-                            <p class="font-semibold">Ini adalah barang yang kamu bagikan sendiri.</p>
-                            <p class="mt-1">Kamu dapat memantau siapa saja yang meminta barang ini di halaman Aktivitas.</p>
-                            <a href="status-donasi.php?tab=donasi" class="inline-block mt-3 px-4 py-2 rounded-xl bg-amber-600 text-white font-semibold hover:bg-amber-700 transition-colors">
-                                Kelola Donasi Saya
-                            </a>
-                        </div>
-                    <?php elseif ($sudahAjukan): ?>
-                        <div class="rounded-2xl bg-blue-50 border border-blue-200 p-4 text-xs text-blue-800">
-                            <p class="font-semibold">Kamu sudah mengajukan permintaan untuk barang ini.</p>
-                            <p class="mt-1">Silakan tunggu konfirmasi dari pemberi barang atau cek status terbarunya di halaman Aktivitas.</p>
-                            <a href="status-donasi.php?tab=permintaan" class="inline-block mt-3 px-4 py-2 rounded-xl bg-[#2554E8] text-white font-semibold hover:bg-blue-700 transition-colors">
-                                Lihat Status Permintaan
-                            </a>
-                        </div>
-                    <?php else: ?>
-                        <!-- Informasi Pemohon -->
-                        <section>
-                            <div class="flex items-center justify-between mb-3.5">
-                                <h2 class="text-base font-bold text-slate-900">Informasi Pemohon</h2>
-                                <span class="text-[11px] font-medium text-slate-400">Otomatis dari profilmu</span>
+                    <form method="POST" class="space-y-6">
+                        <input type="hidden" name="item_id" value="<?= $itemId ?>">
+
+                        <div>
+                            <div class="flex items-center justify-between mb-3">
+                                <h3 class="text-sm font-bold text-slate-900">Informasi Pemohon</h3>
+                                <span class="text-[11px] text-slate-400">Otomatis dari profilmu</span>
                             </div>
 
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
                                     <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nama lengkap</label>
-                                    <input
-                                        type="text"
-                                        name="nama"
-                                        value="<?= e($input['nama']) ?>"
-                                        required
-                                        placeholder="Masukkan nama lengkap"
-                                        class="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:border-[#2554E8] transition-colors"
-                                    >
+                                    <input type="text" value="<?= e($username) ?>" disabled class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
                                 </div>
-
                                 <div>
                                     <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nomor WhatsApp</label>
-                                    <input
-                                        type="tel"
-                                        name="no_hp"
-                                        value="<?= e($input['no_hp']) ?>"
-                                        required
-                                        placeholder="Contoh: 081234567890"
-                                        class="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:border-[#2554E8] transition-colors"
-                                    >
+                                    <input type="text" name="no_wa" value="<?= e($waInput) ?>" placeholder="0812xxxxxxxx" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:border-[#2554E8]">
                                 </div>
                             </div>
                             <p class="text-[11px] text-slate-400 mt-2">
                                 Nomor WhatsApp hanya dibagikan ke pemberi setelah permintaan disetujui.
                             </p>
-                        </section>
-
-                        <hr class="border-slate-100">
-
-                        <!-- Rencana Pengambilan -->
-                        <section class="space-y-4">
-                            <h2 class="text-base font-bold text-slate-900">Rencana Pengambilan</h2>
-
-                            <div>
-                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal pengambilan</label>
-                                <div class="relative">
-                                    <svg class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                        <rect x="3" y="4" width="18" height="18" rx="2"/>
-                                        <path d="M16 2v4M8 2v4M3 10h18"/>
-                                    </svg>
-                                    <select name="tanggal" class="w-full appearance-none bg-white border border-slate-200 rounded-xl pl-10 pr-10 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:border-[#2554E8] transition-colors">
-                                        <?php foreach ($opsi_tanggal as $nilai => $label): ?>
-                                            <option value="<?= e($nilai) ?>" <?= $input['tanggal'] === $nilai ? 'selected' : '' ?>>
-                                                <?= e($label) ?>
-                                            </option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                    <svg class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/>
-                                    </svg>
-                                </div>
-                            </div>
-
-                            <div>
-                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Pilih rentang waktu</label>
-                                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                                    <?php foreach ($opsi_waktu as $w): ?>
-                                        <label class="cursor-pointer">
-                                            <input type="radio" name="waktu" value="<?= e($w) ?>" class="peer sr-only" <?= $input['waktu'] === $w ? 'checked' : '' ?>>
-                                            <span class="block text-center text-xs py-2.5 px-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 peer-checked:border-[#2554E8] peer-checked:bg-[#EEF2FF] peer-checked:text-[#2554E8] peer-checked:font-semibold transition-all">
-                                                <?= e($w) ?>
-                                            </span>
-                                        </label>
-                                    <?php endforeach; ?>
-                                </div>
-                            </div>
-
-                            <div>
-                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Pesan untuk pemberi (opsional)</label>
-                                <textarea
-                                    name="pesan"
-                                    rows="3"
-                                    maxlength="300"
-                                    placeholder="Sampaikan alasan singkat kebutuhanmu atau konfirmasi waktu kedatangan..."
-                                    class="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:border-[#2554E8] transition-colors"
-                                ><?= e($input['pesan']) ?></textarea>
-                            </div>
-
-                            <label class="flex items-start gap-2.5 pt-1 cursor-pointer select-none">
-                                <input
-                                    type="checkbox"
-                                    name="setuju"
-                                    value="1"
-                                    required
-                                    class="mt-0.5 w-4 h-4 rounded accent-[#2554E8]"
-                                    <?= !empty($_POST['setuju']) ? 'checked' : '' ?>
-                                >
-                                <span class="text-xs text-slate-600 leading-relaxed">
-                                    Saya berkomitmen hadir sesuai jadwal pengambilan yang dipilih dan segera mengabari pemberi jika ada perubahan.
-                                </span>
-                            </label>
-                        </section>
-
-                        <!-- Tombol Submit Desktop -->
-                        <div class="hidden md:flex items-center justify-between gap-4 pt-4 border-t border-slate-100">
-                            <p class="text-xs text-slate-400">Pemberi akan meninjau dan mengonfirmasi permintaanmu.</p>
-                            <button type="submit" name="ajukan" class="px-6 py-3 rounded-xl bg-[#2554E8] hover:bg-blue-700 active:scale-[0.99] text-white text-sm font-semibold inline-flex items-center gap-2 shadow-sm transition-all shrink-0">
-                                <span>Ajukan Permintaan</span>
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-7-7 7 7-7 7"/>
-                                </svg>
-                            </button>
                         </div>
-                    <?php endif; ?>
-                </div>
-            </form>
-        <?php endif; ?>
+
+                        <div class="pt-4 border-t border-slate-100">
+                            <h3 class="text-sm font-bold text-slate-900 mb-3">Rencana Pengambilan</h3>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal pengambilan</label>
+                                    <input type="date" id="tanggal_ambil" name="tanggal_ambil" value="<?= e($tanggalInput) ?>" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:border-[#2554E8]">
+                                    <div class="flex items-center gap-2 mt-2">
+                                        <button type="button" onclick="setTanggal(0)" class="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer">Hari ini</button>
+                                        <button type="button" onclick="setTanggal(1)" class="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer">Besok</button>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Jam pengambilan (Jam : Menit)</label>
+                                    <input type="time" id="jam_ambil" name="jam_ambil" value="<?= e($jamInput) ?>" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:border-[#2554E8]">
+                                    <div class="flex flex-wrap items-center gap-1.5 mt-2">
+                                        <?php foreach (['09:00', '13:00', '16:30', '19:00'] as $jamOpt): ?>
+                                            <button type="button" onclick="document.getElementById('jam_ambil').value='<?= $jamOpt ?>'" class="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer">
+                                                <?= $jamOpt ?>
+                                            </button>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="mt-4">
+                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Pesan untuk pemberi (opsional)</label>
+                                <textarea name="pesan" rows="3" placeholder="Sampaikan alasan singkat kebutuhanmu atau konfirmasi waktu kedatangan..." class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:border-[#2554E8]"><?= e($pesanInput) ?></textarea>
+                            </div>
+                        </div>
+
+                        <div class="pt-2">
+                            <?php if ($isOwner): ?>
+                                <div class="w-full py-3 px-4 rounded-xl bg-slate-100 text-slate-500 text-xs font-semibold text-center">
+                                    Ini adalah barang yang kamu bagikan sendiri
+                                </div>
+                            <?php else: ?>
+                                <button type="submit" class="w-full py-3.5 px-5 rounded-xl bg-[#2554E8] hover:bg-blue-700 active:scale-[0.99] text-white text-xs sm:text-sm font-semibold transition-all cursor-pointer">
+                                    Kirim Permintaan Barang
+                                </button>
+                            <?php endif; ?>
+                        </div>
+                    </form>
+                </section>
+            </div>
+        </div>
     </main>
 
-    <!-- Tombol Submit Fixed (Mobile Only) -->
-    <?php if ($barang && !$isOwner && !$sudahAjukan): ?>
-        <div class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-4 pt-3 pb-4">
-            <button type="submit" form="formPermintaan" name="ajukan" class="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-[#2554E8] active:bg-blue-700 text-white text-sm font-semibold shadow-sm">
-                <span>Ajukan Permintaan</span>
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-7-7 7 7-7 7"/>
-                </svg>
-            </button>
-            <p class="text-center text-[10px] text-slate-400 mt-1.5">Pemberi akan mengonfirmasi melalui ShareSpace.</p>
-        </div>
-    <?php endif; ?>
-<?php endif; ?>
-
+    <script>
+        function setTanggal(offsetHari) {
+            const d = new Date();
+            d.setDate(d.getDate() + offsetHari);
+            const yyyy = d.getFullYear();
+            const mm = String(d.getMonth() + 1).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
+            document.getElementById('tanggal_ambil').value = `${yyyy}-${mm}-${dd}`;
+        }
+    </script>
 </body>
 </html>

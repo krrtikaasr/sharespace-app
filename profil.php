@@ -1,4 +1,5 @@
 <?php
+date_default_timezone_set('Asia/Makassar');
 require_once __DIR__ . '/includes/auth.php';
 wajib_login();
 
@@ -10,7 +11,7 @@ if (!function_exists('e')) {
 
 if (!function_exists('current_user_id')) {
     function current_user_id() {
-        return (int) ($_SESSION['user']['id'] ?? $_SESSION['user_id'] ?? 0);
+        return (int) ($_SESSION['user']['id'] ?? $_SESSION['user_id'] ?? $_SESSION['id_user'] ?? 0);
     }
 }
 
@@ -38,7 +39,14 @@ $errors     = [];
 $successMsg = null;
 $dbError    = null;
 
-// Helper ambil daftar kolom tabel
+if (isset($_GET['diambil']) && $_GET['diambil'] === '1') {
+    $successMsg = 'Status barang berhasil diperbarui menjadi Sudah Diambil!';
+} elseif (isset($_GET['edited']) && $_GET['edited'] === '1') {
+    $successMsg = 'Data donasi berhasil diperbarui!';
+} elseif (isset($_GET['deleted']) && $_GET['deleted'] === '1') {
+    $successMsg = 'Barang donasi berhasil dihapus.';
+}
+
 $getColumns = function ($table) use (&$db, &$conn) {
     $cols = [];
     if (isset($db) && $db instanceof PDO) {
@@ -60,6 +68,59 @@ $getColumns = function ($table) use (&$db, &$conn) {
     return $cols;
 };
 
+$tableExists = function ($table) use (&$db, &$conn) {
+    if (isset($db) && $db instanceof PDO) {
+        $stmt = $db->prepare("SHOW TABLES LIKE :tbl");
+        $stmt->execute([':tbl' => $table]);
+        return (bool) $stmt->fetchColumn();
+    }
+    if (isset($conn) && $conn instanceof mysqli) {
+        $esc = mysqli_real_escape_string($conn, $table);
+        $res = mysqli_query($conn, "SHOW TABLES LIKE '{$esc}'");
+        $ok  = $res && mysqli_num_rows($res) > 0;
+        if ($res) mysqli_free_result($res);
+        return $ok;
+    }
+    return false;
+};
+
+$resolveEnumValue = function ($table, $column, array $candidates, $fallbackDefault) use (&$db, &$conn) {
+    $colInfo = null;
+    if (isset($db) && $db instanceof PDO) {
+        $stmt = $db->query("SHOW COLUMNS FROM `{$table}` LIKE '{$column}'");
+        $colInfo = $stmt ? $stmt->fetch(PDO::FETCH_ASSOC) : null;
+    } elseif (isset($conn) && $conn instanceof mysqli) {
+        $res = mysqli_query($conn, "SHOW COLUMNS FROM `{$table}` LIKE '{$column}'");
+        $colInfo = $res ? mysqli_fetch_assoc($res) : null;
+        if ($res) mysqli_free_result($res);
+    }
+
+    if (!$colInfo || empty($colInfo['Type'])) {
+        return $fallbackDefault;
+    }
+
+    $type = (string) $colInfo['Type'];
+    if (stripos($type, 'enum(') !== 0) {
+        return $candidates[0] ?? $fallbackDefault;
+    }
+
+    preg_match_all("/'([^']+)'/", $type, $matches);
+    $allowed = $matches[1] ?? [];
+    if (empty($allowed)) {
+        return $fallbackDefault;
+    }
+
+    foreach ($candidates as $cand) {
+        foreach ($allowed as $opt) {
+            if (strcasecmp($cand, $opt) === 0) {
+                return $opt;
+            }
+        }
+    }
+
+    return $colInfo['Default'] ?? $allowed[0];
+};
+
 $userColumns = [];
 try {
     $userColumns = $getColumns('users');
@@ -71,7 +132,7 @@ $phoneCol   = in_array('no_hp', $userColumns, true) ? 'no_hp' : (in_array('telep
 $addressCol = in_array('alamat', $userColumns, true) ? 'alamat' : null;
 $emailCol   = in_array('email', $userColumns, true) ? 'email' : null;
 
-// Proses Edit Profil saja (aksi donasi & permintaan diarahkan ke status-donasi.php)
+// Proses POST: Edit Profil, Edit Donasi, Hapus Donasi, atau Tandai Sudah Diambil
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $userId > 0) {
     $action = trim((string) ($_POST['action'] ?? ''));
 
@@ -135,6 +196,242 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $userId > 0) {
                 $errors[] = 'Gagal memperbarui profil: ' . $ex->getMessage();
             }
         }
+
+    } elseif ($action === 'edit_donation') {
+        $itemId     = (int) ($_POST['item_id'] ?? 0);
+        $namaBarang = trim((string) ($_POST['nama_barang'] ?? ''));
+        $kategori   = trim((string) ($_POST['kategori'] ?? 'Lainnya'));
+        $jumlah     = max(1, (int) ($_POST['jumlah'] ?? 1));
+        $kondisi    = trim((string) ($_POST['kondisi'] ?? 'Bagus'));
+        $lokasi     = trim((string) ($_POST['lokasi'] ?? ''));
+        $deskripsi  = trim((string) ($_POST['deskripsi'] ?? ''));
+        $statusReq  = strtolower(trim((string) ($_POST['status'] ?? 'tersedia')));
+
+        if ($itemId <= 0 || $namaBarang === '') {
+            $errors[] = 'Nama barang wajib diisi.';
+        } else {
+            try {
+                $itemCols   = $getColumns('items');
+                $statusSafe = $statusReq === 'habis'
+                    ? $resolveEnumValue('items', 'status', ['habis', 'selesai', 'tersedia'], 'habis')
+                    : $resolveEnumValue('items', 'status', ['tersedia', 'Tersedia'], 'tersedia');
+
+                $fieldMap = [
+                    'nama_barang' => $namaBarang,
+                    'kategori'    => $kategori,
+                    'jumlah'      => $jumlah,
+                    'kondisi'     => $kondisi,
+                    'lokasi'      => $lokasi,
+                    'deskripsi'   => $deskripsi,
+                    'status'      => $statusSafe,
+                ];
+
+                $setClauses = [];
+                $vals       = [];
+                $types      = '';
+
+                foreach ($fieldMap as $col => $val) {
+                    if (in_array($col, $itemCols, true)) {
+                        $setClauses[] = "`{$col}` = ?";
+                        $vals[]       = $val;
+                        $types       .= is_int($val) ? 'i' : 's';
+                    }
+                }
+
+                if (!empty($setClauses)) {
+                    $vals[] = $itemId;
+                    $vals[] = $userId;
+                    $types .= 'ii';
+
+                    $sqlUpd = "UPDATE items SET " . implode(', ', $setClauses) . " WHERE id = ? AND user_id = ?";
+                    if (isset($db) && $db instanceof PDO) {
+                        $db->prepare($sqlUpd)->execute($vals);
+                    } elseif (isset($conn) && $conn instanceof mysqli) {
+                        $stU = mysqli_prepare($conn, $sqlUpd);
+                        mysqli_stmt_bind_param($stU, $types, ...$vals);
+                        mysqli_stmt_execute($stU);
+                        mysqli_stmt_close($stU);
+                    }
+                }
+
+                // Sinkronkan juga ke tabel donations jika ada
+                if ($tableExists('donations')) {
+                    $donCols    = $getColumns('donations');
+                    $donStatus  = $statusReq === 'habis'
+                        ? $resolveEnumValue('donations', 'status', ['selesai', 'habis', 'tersedia'], 'selesai')
+                        : $resolveEnumValue('donations', 'status', ['tersedia', 'Tersedia'], 'tersedia');
+                    $fieldMap['status'] = $donStatus;
+
+                    $dSet   = [];
+                    $dVals  = [];
+                    $dTypes = '';
+                    foreach ($fieldMap as $col => $val) {
+                        if (in_array($col, $donCols, true)) {
+                            $dSet[]   = "`{$col}` = ?";
+                            $dVals[]  = $val;
+                            $dTypes  .= is_int($val) ? 'i' : 's';
+                        }
+                    }
+                    if (!empty($dSet)) {
+                        $dVals[] = $itemId;
+                        $dVals[] = $userId;
+                        $dTypes .= 'ii';
+                        $sqlDon  = "UPDATE donations SET " . implode(', ', $dSet) . " WHERE id = ? AND user_id = ?";
+                        if (isset($db) && $db instanceof PDO) {
+                            $db->prepare($sqlDon)->execute($dVals);
+                        } elseif (isset($conn) && $conn instanceof mysqli) {
+                            $stD = mysqli_prepare($conn, $sqlDon);
+                            mysqli_stmt_bind_param($stD, $dTypes, ...$dVals);
+                            mysqli_stmt_execute($stD);
+                            mysqli_stmt_close($stD);
+                        }
+                    }
+                }
+
+                header('Location: profil.php?edited=1');
+                exit;
+            } catch (Throwable $ex) {
+                $errors[] = 'Gagal memperbarui donasi: ' . $ex->getMessage();
+            }
+        }
+
+    } elseif ($action === 'delete_donation') {
+        $itemId = (int) ($_POST['item_id'] ?? 0);
+        if ($itemId > 0) {
+            try {
+                if (isset($db) && $db instanceof PDO) {
+                    $db->prepare("DELETE FROM permintaan WHERE id_barang = ?")->execute([$itemId]);
+                    if ($tableExists('requests')) {
+                        $db->prepare("DELETE FROM requests WHERE donation_id = ?")->execute([$itemId]);
+                    }
+                    $db->prepare("DELETE FROM items WHERE id = ? AND user_id = ?")->execute([$itemId, $userId]);
+                    if ($tableExists('donations')) {
+                        $db->prepare("DELETE FROM donations WHERE id = ? AND user_id = ?")->execute([$itemId, $userId]);
+                    }
+                } elseif (isset($conn) && $conn instanceof mysqli) {
+                    $s1 = mysqli_prepare($conn, "DELETE FROM permintaan WHERE id_barang = ?");
+                    mysqli_stmt_bind_param($s1, "i", $itemId);
+                    mysqli_stmt_execute($s1);
+                    mysqli_stmt_close($s1);
+
+                    if ($tableExists('requests')) {
+                        $s2 = mysqli_prepare($conn, "DELETE FROM requests WHERE donation_id = ?");
+                        mysqli_stmt_bind_param($s2, "i", $itemId);
+                        mysqli_stmt_execute($s2);
+                        mysqli_stmt_close($s2);
+                    }
+
+                    $s3 = mysqli_prepare($conn, "DELETE FROM items WHERE id = ? AND user_id = ?");
+                    mysqli_stmt_bind_param($s3, "ii", $itemId, $userId);
+                    mysqli_stmt_execute($s3);
+                    mysqli_stmt_close($s3);
+
+                    if ($tableExists('donations')) {
+                        $s4 = mysqli_prepare($conn, "DELETE FROM donations WHERE id = ? AND user_id = ?");
+                        mysqli_stmt_bind_param($s4, "ii", $itemId, $userId);
+                        mysqli_stmt_execute($s4);
+                        mysqli_stmt_close($s4);
+                    }
+                }
+
+                header('Location: profil.php?deleted=1');
+                exit;
+            } catch (Throwable $ex) {
+                $errors[] = 'Gagal menghapus donasi: ' . $ex->getMessage();
+            }
+        }
+
+    } elseif ($action === 'sudah_diambil') {
+        $idPermintaan = (int) ($_POST['id_permintaan'] ?? 0);
+        if ($idPermintaan > 0) {
+            try {
+                $resCol = null;
+                if (isset($db) && $db instanceof PDO) {
+                    $stC = $db->query("SHOW COLUMNS FROM permintaan LIKE 'status_verifikasi'");
+                    $resCol = $stC ? $stC->fetch(PDO::FETCH_ASSOC) : null;
+                } elseif (isset($conn) && $conn instanceof mysqli) {
+                    $qC = mysqli_query($conn, "SHOW COLUMNS FROM permintaan LIKE 'status_verifikasi'");
+                    $resCol = $qC ? mysqli_fetch_assoc($qC) : null;
+                    if ($qC) mysqli_free_result($qC);
+                }
+
+                if ($resCol && !empty($resCol['Type']) && stripos($resCol['Type'], 'enum(') === 0 && stripos($resCol['Type'], 'Sudah Diambil') === false) {
+                    $newType  = preg_replace('/\)$/', ",'Sudah Diambil')", $resCol['Type']);
+                    $alterSql = "ALTER TABLE permintaan MODIFY status_verifikasi {$newType} NOT NULL DEFAULT 'Pending'";
+                    if (isset($db) && $db instanceof PDO) {
+                        $db->exec($alterSql);
+                    } elseif (isset($conn) && $conn instanceof mysqli) {
+                        mysqli_query($conn, $alterSql);
+                    }
+                }
+
+                $infoReq = null;
+                $sqlInfo = "
+                    SELECT p.id_permintaan, p.id_barang, i.nama_barang, i.user_id AS owner_id
+                    FROM permintaan p
+                    JOIN items i ON p.id_barang = i.id
+                    WHERE p.id_permintaan = ? AND p.id_penerima = ?
+                    LIMIT 1
+                ";
+                if (isset($db) && $db instanceof PDO) {
+                    $stI = $db->prepare($sqlInfo);
+                    $stI->execute([$idPermintaan, $userId]);
+                    $infoReq = $stI->fetch(PDO::FETCH_ASSOC);
+                } elseif (isset($conn) && $conn instanceof mysqli) {
+                    $stI = mysqli_prepare($conn, $sqlInfo);
+                    mysqli_stmt_bind_param($stI, "ii", $idPermintaan, $userId);
+                    mysqli_stmt_execute($stI);
+                    $infoReq = mysqli_fetch_assoc(mysqli_stmt_get_result($stI));
+                    mysqli_stmt_close($stI);
+                }
+
+                if ($infoReq) {
+                    $idBarang = (int) $infoReq['id_barang'];
+                    $ownerId  = (int) $infoReq['owner_id'];
+
+                    if (isset($db) && $db instanceof PDO) {
+                        $db->prepare("UPDATE permintaan SET status_verifikasi = 'Sudah Diambil' WHERE id_permintaan = ? AND id_penerima = ?")
+                           ->execute([$idPermintaan, $userId]);
+                    } elseif (isset($conn) && $conn instanceof mysqli) {
+                        $stU = mysqli_prepare($conn, "UPDATE permintaan SET status_verifikasi = 'Sudah Diambil' WHERE id_permintaan = ? AND id_penerima = ?");
+                        mysqli_stmt_bind_param($stU, "ii", $idPermintaan, $userId);
+                        mysqli_stmt_execute($stU);
+                        mysqli_stmt_close($stU);
+                    }
+
+                    if ($tableExists('donations')) {
+                        if (isset($db) && $db instanceof PDO) {
+                            $db->prepare("UPDATE donations SET status = 'selesai' WHERE id = ?")->execute([$idBarang]);
+                        } elseif (isset($conn) && $conn instanceof mysqli) {
+                            $stD = mysqli_prepare($conn, "UPDATE donations SET status = 'selesai' WHERE id = ?");
+                            mysqli_stmt_bind_param($stD, "i", $idBarang);
+                            mysqli_stmt_execute($stD);
+                            mysqli_stmt_close($stD);
+                        }
+                    }
+
+                    if ($ownerId > 0 && $tableExists('notifications')) {
+                        $judulN = $infoReq['nama_barang'] . ' telah diambil';
+                        $deskN  = $username . ' mengonfirmasi bahwa barang donasi sudah berhasil diambil.';
+                        $linkN  = 'status-donasi.php?tab=donasi';
+                        if (isset($db) && $db instanceof PDO) {
+                            $db->prepare("INSERT INTO notifications (user_id, judul, deskripsi, link, dibaca, created_at) VALUES (?, ?, ?, ?, 0, NOW())")
+                               ->execute([$ownerId, $judulN, $deskN, $linkN]);
+                        } elseif (isset($conn) && $conn instanceof mysqli) {
+                            $stN = mysqli_prepare($conn, "INSERT INTO notifications (user_id, judul, deskripsi, link, dibaca, created_at) VALUES (?, ?, ?, ?, 0, NOW())");
+                            mysqli_stmt_bind_param($stN, "isss", $ownerId, $judulN, $deskN, $linkN);
+                            mysqli_stmt_execute($stN);
+                            mysqli_stmt_close($stN);
+                        }
+                    }
+
+                    header("Location: profil.php?diambil=1");
+                    exit;
+                }
+            } catch (Throwable $ex) {
+                $errors[] = 'Gagal memperbarui status pengambilan: ' . $ex->getMessage();
+            }
+        }
     }
 }
 
@@ -161,11 +458,10 @@ try {
                 if ($addressCol !== null) $address = (string) ($rowU[$addressCol] ?? '');
             }
 
-            // Ambil semua donasi user untuk hitung total & jumlah permintaan masuk per barang
             $stmtD = $db->prepare("
                 SELECT i.*,
                        (SELECT COUNT(*) FROM permintaan p WHERE p.id_barang = i.id) AS total_pemohon,
-                       (SELECT COUNT(*) FROM permintaan p WHERE p.id_barang = i.id AND LOWER(p.status_verifikasi) LIKE '%menunggu%') AS pemohon_menunggu
+                       (SELECT COUNT(*) FROM permintaan p WHERE p.id_barang = i.id AND LOWER(p.status_verifikasi) IN ('pending', 'menunggu')) AS pemohon_menunggu
                 FROM items i
                 WHERE i.user_id = :uid
                 ORDER BY i.created_at DESC, i.id DESC
@@ -174,7 +470,6 @@ try {
             $myDonations = $stmtD->fetchAll(PDO::FETCH_ASSOC);
             $totalDonasi = count($myDonations);
 
-            // Ambil riwayat permintaan user
             $stmtHist = $db->prepare("
                 SELECT p.id_permintaan, p.id_barang, p.status_verifikasi, p.tanggal_pengajuan, p.catatan,
                        i.nama_barang, i.kategori, i.lokasi, i.foto,
@@ -204,7 +499,7 @@ try {
             $stmtD = mysqli_prepare($conn, "
                 SELECT i.*,
                        (SELECT COUNT(*) FROM permintaan p WHERE p.id_barang = i.id) AS total_pemohon,
-                       (SELECT COUNT(*) FROM permintaan p WHERE p.id_barang = i.id AND LOWER(p.status_verifikasi) LIKE '%menunggu%') AS pemohon_menunggu
+                       (SELECT COUNT(*) FROM permintaan p WHERE p.id_barang = i.id AND LOWER(p.status_verifikasi) IN ('pending', 'menunggu')) AS pemohon_menunggu
                 FROM items i
                 WHERE i.user_id = ?
                 ORDER BY i.created_at DESC, i.id DESC
@@ -240,7 +535,6 @@ try {
     $dbError = $ex->getMessage();
 }
 
-// Batasi pratinjau di halaman profil (maksimal 3 item terbaru masing-masing)
 $previewDonations = array_slice($myDonations, 0, 3);
 $previewRequests  = array_slice($myRequestHistory, 0, 3);
 
@@ -290,7 +584,7 @@ $initials = count($kata) > 1
             </nav>
 
             <div class="flex items-center gap-2.5 shrink-0">
-                <a href="status-donasi.php" class="relative w-10 h-10 rounded-full border border-slate-200 bg-white flex items-center justify-center text-slate-700 hover:bg-slate-50 transition-colors" aria-label="Notifikasi">
+                <a href="notifikasi.php" class="relative w-10 h-10 rounded-full border border-slate-200 bg-white flex items-center justify-center text-slate-700 hover:bg-slate-50 transition-colors" aria-label="Notifikasi">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
                     </svg>
@@ -317,7 +611,7 @@ $initials = count($kata) > 1
         <?php endif; ?>
 
         <?php if ($successMsg !== null): ?>
-            <div class="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+            <div class="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
                 <?= e($successMsg) ?>
             </div>
         <?php endif; ?>
@@ -331,7 +625,7 @@ $initials = count($kata) > 1
         <?php endif; ?>
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <!-- KOLOM KIRI: Area Profil Saja -->
+            <!-- KOLOM KIRI: Area Profil -->
             <div class="lg:col-span-5 space-y-5">
                 <section class="bg-white rounded-2xl border border-slate-200/90 p-6 shadow-2xs">
                     <div class="flex items-center justify-between gap-4">
@@ -386,7 +680,7 @@ $initials = count($kata) > 1
             <!-- KOLOM KANAN: Ringkasan Riwayat Donasi & Riwayat Permintaan Saya -->
             <div class="lg:col-span-7 space-y-8">
 
-                <!-- 1. RIWAYAT DONASI SAYA (Pratinjau beberapa item, edit di status-donasi.php?tab=donasi) -->
+                <!-- 1. RIWAYAT DONASI SAYA -->
                 <section class="space-y-4">
                     <div class="flex items-center justify-between">
                         <div>
@@ -414,7 +708,7 @@ $initials = count($kata) > 1
                                     $donBadge    = 'bg-emerald-100 text-emerald-700';
                                     if (strpos($stDonLower, 'pesan') !== false || strpos($stDonLower, 'proses') !== false) {
                                         $donBadge = 'bg-amber-100 text-amber-700';
-                                    } elseif (strpos($stDonLower, 'selesai') !== false || strpos($stDonLower, 'salur') !== false) {
+                                    } elseif (strpos($stDonLower, 'selesai') !== false || strpos($stDonLower, 'habis') !== false) {
                                         $donBadge = 'bg-slate-100 text-slate-600';
                                     }
                                     $fotoDon         = trim((string) ($don['foto'] ?? ''));
@@ -424,7 +718,7 @@ $initials = count($kata) > 1
                                 <article class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-4">
                                     <div class="flex items-start gap-4">
                                         <div class="w-16 h-16 rounded-2xl bg-slate-200/75 flex items-center justify-center text-slate-400 font-semibold text-sm overflow-hidden shrink-0">
-                                            <?php if ($fotoDon !== ''): ?>
+                                            <?php if ($fotoDon !== '' && file_exists(__DIR__ . '/' . ltrim($fotoDon, '/'))): ?>
                                                 <img src="<?= e($fotoDon) ?>" alt="<?= e($don['nama_barang'] ?? 'Foto') ?>" class="w-full h-full object-cover">
                                             <?php else: ?>
                                                 <span>Foto</span>
@@ -455,17 +749,27 @@ $initials = count($kata) > 1
                                         </div>
                                     </div>
 
-                                    <!-- Aksi verifikasi, jadwal penjemputan & edit donasi diarahkan ke tab Donasi di status-donasi.php -->
-                                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-                                        <a href="status-donasi.php?tab=donasi&item_id=<?= (int) $don['id'] ?>#verifikasi" class="py-2.5 px-3 rounded-xl bg-[#2554E8] hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors">
+                                    <!-- 2 Tombol Sejajar: Verifikasi Permintaan & Edit Donasi (Jadwalkan Penjemputan dihilangkan) -->
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                                        <a href="status-verifikasi.php?id=<?= (int) $don['id'] ?>" class="py-2.5 px-3 rounded-xl bg-[#2554E8] hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors">
                                             <span>Verifikasi Permintaan</span>
                                         </a>
-                                        <a href="status-donasi.php?tab=donasi&item_id=<?= (int) $don['id'] ?>#jadwal" class="py-2.5 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-[#2554E8] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors">
-                                            <span>Jadwalkan Penjemputan</span>
-                                        </a>
-                                        <a href="status-donasi.php?tab=donasi&item_id=<?= (int) $don['id'] ?>#edit" class="py-2.5 px-3 rounded-xl bg-[#F3F6FD] hover:bg-[#E8EEFC] text-[#2554E8] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors">
+                                        <button
+                                            type="button"
+                                            onclick='openEditDonasiModal(<?= json_encode([
+                                                "id"          => (int) $don["id"],
+                                                "nama_barang" => (string) ($don["nama_barang"] ?? ""),
+                                                "kategori"    => (string) ($don["kategori"] ?? "Lainnya"),
+                                                "jumlah"      => (int) ($don["jumlah"] ?? 1),
+                                                "kondisi"     => (string) ($don["kondisi"] ?? "Bagus"),
+                                                "lokasi"      => (string) ($don["lokasi"] ?? ""),
+                                                "deskripsi"   => (string) ($don["deskripsi"] ?? ""),
+                                                "status"      => strtolower(trim((string) ($don["status"] ?? "tersedia"))) === "habis" ? "habis" : "tersedia",
+                                            ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
+                                            class="py-2.5 px-3 rounded-xl bg-[#F3F6FD] hover:bg-[#E8EEFC] text-[#2554E8] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                                        >
                                             <span>Edit Donasi</span>
-                                        </a>
+                                        </button>
                                     </div>
                                 </article>
                             <?php endforeach; ?>
@@ -473,7 +777,7 @@ $initials = count($kata) > 1
                     <?php endif; ?>
                 </section>
 
-                <!-- 2. RIWAYAT PERMINTAAN SAYA (Pratinjau beberapa item, update di status-donasi.php?tab=permintaan) -->
+                <!-- 2. RIWAYAT PERMINTAAN SAYA -->
                 <section class="space-y-4">
                     <div class="flex items-center justify-between">
                         <div>
@@ -498,18 +802,27 @@ $initials = count($kata) > 1
                                 <?php
                                     $statusVerif = trim((string) ($req['status_verifikasi'] ?? 'Menunggu'));
                                     $statusLower = strtolower($statusVerif);
-                                    $badgeClass  = 'bg-amber-100 text-amber-700';
-                                    if (strpos($statusLower, 'setuju') !== false || strpos($statusLower, 'terima') !== false) {
+
+                                    $isDisetujui    = (strpos($statusLower, 'setuju') !== false || strpos($statusLower, 'terima') !== false);
+                                    $isSudahDiambil = (strpos($statusLower, 'ambil') !== false || strpos($statusLower, 'selesai') !== false);
+                                    $isDitolak      = (strpos($statusLower, 'tolak') !== false || strpos($statusLower, 'batal') !== false);
+
+                                    $badgeClass = 'bg-amber-100 text-amber-700';
+                                    if ($isSudahDiambil) {
+                                        $badgeClass = 'bg-blue-100 text-[#2554E8]';
+                                    } elseif ($isDisetujui) {
                                         $badgeClass = 'bg-emerald-100 text-emerald-700';
-                                    } elseif (strpos($statusLower, 'tolak') !== false || strpos($statusLower, 'batal') !== false) {
+                                    } elseif ($isDitolak) {
                                         $badgeClass = 'bg-rose-100 text-rose-700';
                                     }
 
                                     $catatanTeks = trim((string) ($req['catatan'] ?? ''));
                                     if ($catatanTeks === '') {
-                                        if (strpos($statusLower, 'setuju') !== false) {
-                                            $catatanTeks = 'Permintaanmu disetujui. Kabari pemberi setelah barang selesai diambil, ya.';
-                                        } elseif (strpos($statusLower, 'tolak') !== false) {
+                                        if ($isSudahDiambil) {
+                                            $catatanTeks = 'Barang sudah berhasil diambil. Terima kasih telah berbagi!';
+                                        } elseif ($isDisetujui) {
+                                            $catatanTeks = 'Permintaanmu disetujui. Tekan tombol di bawah setelah barang selesai diambil.';
+                                        } elseif ($isDitolak) {
                                             $catatanTeks = 'Permintaan belum dapat disetujui oleh pemberi donasi.';
                                         } else {
                                             $catatanTeks = 'Permintaan sedang menunggu verifikasi dari pemberi donasi.';
@@ -521,7 +834,7 @@ $initials = count($kata) > 1
                                 <article class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-4">
                                     <div class="flex items-start gap-4">
                                         <div class="w-16 h-16 rounded-2xl bg-slate-200/75 flex items-center justify-center text-slate-400 font-semibold text-sm overflow-hidden shrink-0">
-                                            <?php if ($fotoPath !== ''): ?>
+                                            <?php if ($fotoPath !== '' && file_exists(__DIR__ . '/' . ltrim($fotoPath, '/'))): ?>
                                                 <img src="<?= e($fotoPath) ?>" alt="<?= e($req['nama_barang'] ?? 'Foto') ?>" class="w-full h-full object-cover">
                                             <?php else: ?>
                                                 <span>Foto</span>
@@ -547,17 +860,28 @@ $initials = count($kata) > 1
                                         <?= e($catatanTeks) ?>
                                     </p>
 
-                                    <a
-                                        href="status-donasi.php?tab=permintaan&id_permintaan=<?= (int) $req['id_permintaan'] ?>"
-                                        class="w-full py-3 px-4 rounded-xl bg-[#2554E8] hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
-                                    >
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/>
-                                            <polyline stroke-linecap="round" stroke-linejoin="round" points="3.27 6.96 12 12.01 20.73 6.96"/>
-                                            <line stroke-linecap="round" stroke-linejoin="round" x1="12" y1="22.08" x2="12" y2="12"/>
-                                        </svg>
-                                        <span>Update Status Pengambilan</span>
-                                    </a>
+                                    <?php if ($isDisetujui): ?>
+                                        <form method="POST" onsubmit="return confirm('Konfirmasi bahwa barang ini sudah kamu ambil?');">
+                                            <input type="hidden" name="action" value="sudah_diambil">
+                                            <input type="hidden" name="id_permintaan" value="<?= (int) $req['id_permintaan'] ?>">
+                                            <button
+                                                type="submit"
+                                                class="w-full py-3 px-4 rounded-xl bg-[#059669] hover:bg-[#047857] active:scale-[0.99] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+                                            >
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+                                                </svg>
+                                                <span>Tandai Sudah Diambil</span>
+                                            </button>
+                                        </form>
+                                    <?php elseif ($isSudahDiambil): ?>
+                                        <div class="w-full py-2.5 px-4 rounded-xl bg-blue-50 border border-blue-100 text-[#2554E8] text-xs font-semibold flex items-center justify-center gap-2">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                            </svg>
+                                            <span>Barang Sudah Diambil</span>
+                                        </div>
+                                    <?php endif; ?>
                                 </article>
                             <?php endforeach; ?>
                         </div>
@@ -615,7 +939,7 @@ $initials = count($kata) > 1
         </div>
     </nav>
 
-    <!-- ==================== MODAL EDIT PROFIL ==================== -->
+    <!-- MODAL EDIT PROFIL -->
     <div id="editProfilModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4">
         <div class="bg-white w-full max-w-md rounded-2xl border border-slate-200 p-6 shadow-xl">
             <div class="flex items-center justify-between mb-4">
@@ -652,6 +976,82 @@ $initials = count($kata) > 1
         </div>
     </div>
 
+    <!-- MODAL EDIT DONASI -->
+    <div id="editDonasiModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4">
+        <div class="bg-white w-full max-w-lg rounded-2xl border border-slate-200 p-6 shadow-xl max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-base font-bold text-slate-900">Edit Barang Donasi</h3>
+                <button type="button" onclick="closeModal('editDonasiModal')" class="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer">&times;</button>
+            </div>
+            <form method="POST" class="space-y-4">
+                <input type="hidden" name="action" value="edit_donation">
+                <input type="hidden" name="item_id" id="edit_item_id" value="">
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Barang</label>
+                    <input type="text" name="nama_barang" id="edit_nama_barang" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#2554E8]">
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Kategori</label>
+                        <select name="kategori" id="edit_kategori" class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs bg-white focus:outline-none focus:border-[#2554E8]">
+                            <option value="Makanan">Makanan</option>
+                            <option value="Pakaian">Pakaian</option>
+                            <option value="Buku">Buku</option>
+                            <option value="Elektronik">Elektronik</option>
+                            <option value="Perabotan">Perabotan</option>
+                            <option value="Lainnya">Lainnya</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Jumlah (Unit)</label>
+                        <input type="number" name="jumlah" id="edit_jumlah" min="1" value="1" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#2554E8]">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Kondisi</label>
+                        <input type="text" name="kondisi" id="edit_kondisi" placeholder="Contoh: Bagus / Layak pakai" class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#2554E8]">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Status Ketersediaan</label>
+                        <select name="status" id="edit_status" class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs bg-white focus:outline-none focus:border-[#2554E8]">
+                            <option value="tersedia">Tersedia</option>
+                            <option value="habis">Habis / Selesai</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Lokasi Pengambilan</label>
+                    <input type="text" name="lokasi" id="edit_lokasi" placeholder="Contoh: Denpasar / Kuta Selatan" class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#2554E8]">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Deskripsi</label>
+                    <textarea name="deskripsi" id="edit_deskripsi" rows="3" placeholder="Detail kondisi atau catatan pengambilan..." class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#2554E8]"></textarea>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="hapusDonasiIni()" class="px-3.5 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold cursor-pointer">
+                        Hapus Donasi
+                    </button>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="closeModal('editDonasiModal')" class="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">Batal</button>
+                        <button type="submit" class="px-4 py-2.5 rounded-xl bg-[#2554E8] text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer">Simpan Perubahan</button>
+                    </div>
+                </div>
+            </form>
+
+            <form id="deleteDonasiForm" method="POST" class="hidden">
+                <input type="hidden" name="action" value="delete_donation">
+                <input type="hidden" name="item_id" id="delete_item_id" value="">
+            </form>
+        </div>
+    </div>
+
     <script>
         function openModal(id) {
             const el = document.getElementById(id);
@@ -667,10 +1067,40 @@ $initials = count($kata) > 1
             el.classList.remove('flex');
         }
 
-        document.getElementById('editProfilModal')?.addEventListener('click', (e) => {
-            if (e.target.id === 'editProfilModal') {
-                closeModal('editProfilModal');
+        function openEditDonasiModal(data) {
+            document.getElementById('edit_item_id').value     = data.id || '';
+            document.getElementById('delete_item_id').value   = data.id || '';
+            document.getElementById('edit_nama_barang').value = data.nama_barang || '';
+            document.getElementById('edit_jumlah').value      = data.jumlah || 1;
+            document.getElementById('edit_kondisi').value     = data.kondisi || '';
+            document.getElementById('edit_lokasi').value      = data.lokasi || '';
+            document.getElementById('edit_deskripsi').value   = data.deskripsi || '';
+            document.getElementById('edit_status').value      = data.status || 'tersedia';
+
+            const katSelect = document.getElementById('edit_kategori');
+            let found = false;
+            for (let i = 0; i < katSelect.options.length; i++) {
+                if (katSelect.options[i].value.toLowerCase() === (data.kategori || '').toLowerCase()) {
+                    katSelect.selectedIndex = i;
+                    found = true;
+                    break;
+                }
             }
+            if (!found) katSelect.value = 'Lainnya';
+
+            openModal('editDonasiModal');
+        }
+
+        function hapusDonasiIni() {
+            if (confirm('Yakin ingin menghapus barang donasi ini secara permanen?')) {
+                document.getElementById('deleteDonasiForm').submit();
+            }
+        }
+
+        ['editProfilModal', 'editDonasiModal'].forEach((modalId) => {
+            document.getElementById(modalId)?.addEventListener('click', (e) => {
+                if (e.target.id === modalId) closeModal(modalId);
+            });
         });
     </script>
 </body>

@@ -9,7 +9,7 @@ $id     = (int)($_GET['id'] ?? $_POST['request_id'] ?? 0);
 
 /* ---------- Batalkan permintaan (hanya yang masih menunggu) ---------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'batal') {
-    if (!$userId) { header('Location: login.php'); exit; }
+    if (!$userId) { header('Location: masuk.php'); exit; }
     csrf_check();
     if ($pdo) {
         try {
